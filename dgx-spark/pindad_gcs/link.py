@@ -71,6 +71,10 @@ class Link:
         self.backend.start(self)
         if self.backend.sends_heartbeats:
             threading.Thread(target=self._heartbeats, name="heartbeat", daemon=True).start()
+        else:
+            # A bridge sends the remote's heartbeats itself; ask it for video. The ESP32 bridge passes the request
+            # on only while the drone's data still gets through its full-speed USB port.
+            threading.Thread(target=self._video_requests, name="video-request", daemon=True).start()
 
     # called by the backend
     def on_connected(self, up):
@@ -109,6 +113,12 @@ class Link:
 
     def send_drone(self, payload):
         return self.send_frame(6, payload)
+
+    def _video_requests(self):
+        while True:
+            if self.connected and self.video_enabled:
+                self.send_frame(3, P.HB_VIDEO)
+            time.sleep(1.0)
 
     def _heartbeats(self):
         while True:
@@ -208,13 +218,21 @@ class TcpBackend:
             try:
                 s = tcp_connect(host, self.port)
                 s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                # A bridge that restarts (power, new firmware) never closes our old connection, and we send nothing
+                # while the remote is silent: without probes we would wait on the dead connection forever.
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                for opt, val in (("TCP_KEEPIDLE", 4), ("TCP_KEEPINTVL", 2), ("TCP_KEEPCNT", 3)):
+                    if hasattr(socket, opt):
+                        s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), val)
                 s.settimeout(3)
                 self.sock = s
                 got_data = False
                 while True:
                     try:
                         data = s.recv(65536)
-                    except socket.timeout:
+                    except socket.timeout as e:
+                        if e.errno:  # ETIMEDOUT from the keepalive: the bridge is gone (a quiet 3 s has no errno)
+                            raise
                         if got_data:
                             link.on_connected(False)
                             got_data = False

@@ -1,0 +1,12 @@
+menu "Pindad UGV-UAV bridge"
+    config BRIDGE_USB_HIGH_SPEED
+        bool "Remote on the high-speed USB-A socket (480 Mbit/s)"
+        default n
+        help
+            Off: the remote plugs into the USB-C port marked USB (full speed, 12 Mbit/s). The remote's USB then
+            carries at most about 370 KB/s, less than the drone's video needs (about 440 KB/s).
+            On: the remote plugs into the bottom-left USB-A socket, wired straight to the ESP32-P4's high-speed USB
+            when jumper H3 is removed (on "HOST" it goes to the board's hub, where nothing connects). The board's
+            USB-A sockets always put out 5 V like the remote does: use a cable with the 5 V wire cut, and a USB-C
+            OTG adapter on the remote.
+endmenu

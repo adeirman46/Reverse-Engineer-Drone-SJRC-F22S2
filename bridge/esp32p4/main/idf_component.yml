@@ -1,0 +1,4 @@
+dependencies:
+  idf: ">=6.1"
+  # USB device stack (TinyUSB inside). Pinned: only versions at least two weeks old are used.
+  espressif/esp_tinyusb: "==3.0.1"

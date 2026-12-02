@@ -1,0 +1,7 @@
+build/
+build-hs/
+managed_components/
+sdkconfig
+sdkconfig.old
+sdkconfig.hs-out
+sdkconfig.hs-out.old
