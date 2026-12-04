@@ -202,7 +202,9 @@ def run_ui(ctx):
     timer.start(100)
 
     index = os.path.join(args.ui_dir, "index.html")
-    view.setWindowTitle("Pindad UGV - UAV")
+    # With one window per drone, the title says which bridge (drone) this one flies.
+    link = args.link[6:].rsplit(":", 1)[0] if args.link.startswith("tcp://") else args.link
+    view.setWindowTitle(f"Pindad UGV - UAV  ({link})")
     view.load(QUrl.fromLocalFile(os.path.abspath(index)))
     view.resize(1280, 720)
     if args.fullscreen:

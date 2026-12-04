@@ -1,0 +1,520 @@
+<!doctype html>
+<!-- Source of docs/Pindad-UGV-UAV-system-guide.pdf. Rebuild with: docs/system-guide/build.sh -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drone link system guide · Pindad UGV - UAV</title>
+<style>
+@page {
+  size: A4;
+  margin: 15mm 15mm 16mm 15mm;
+  @bottom-left { content: "Pindad UGV - UAV · Drone link system guide · version 1.0, 3 December 2026"; font: 7.5pt "Ubuntu Sans", sans-serif; color: #64748b; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 7.5pt "Ubuntu Sans", sans-serif; color: #64748b; }
+}
+:root {
+  --ink: #0f172a; --muted: #475569; --faint: #64748b; --line: #cbd5e1; --soft: #f1f5f9;
+  --phone: #047857; --phone-bg: #ecfdf5;
+  --p4: #1d4ed8; --p4-bg: #eff6ff;
+  --teensy: #c2410c; --teensy-bg: #fff7ed;
+  --dgx: #334155; --warn: #b91c1c; --warn-bg: #fef2f2;
+  --accent: var(--dgx); --accent-bg: var(--soft);
+}
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html { font-family: "Ubuntu Sans", "Ubuntu", "DejaVu Sans", sans-serif; font-size: 9.4pt; line-height: 1.45; color: var(--ink); }
+body { margin: 0; }
+.phone { --accent: var(--phone); --accent-bg: var(--phone-bg); }
+.p4 { --accent: var(--p4); --accent-bg: var(--p4-bg); }
+.teensy { --accent: var(--teensy); --accent-bg: var(--teensy-bg); }
+
+h1 { font-size: 25pt; line-height: 1.1; margin: 2pt 0 6pt; letter-spacing: -0.01em; }
+h2 { font-size: 14.5pt; margin: 0 0 7pt; padding-bottom: 4pt; border-bottom: 1.6pt solid var(--accent); break-after: avoid; }
+h3 { font-size: 10.6pt; margin: 11pt 0 4pt; color: var(--accent); break-after: avoid; }
+p { margin: 0 0 6pt; }
+ul, ol { margin: 0 0 6pt; padding-left: 15pt; }
+li { margin-bottom: 2.5pt; }
+li::marker { color: var(--accent); font-weight: 700; }
+code, pre, .mono { font-family: "Ubuntu Sans Mono", "DejaVu Sans Mono", monospace; }
+code { font-size: 8.7pt; background: var(--soft); padding: 0 1.5pt; border-radius: 2.5pt; }
+pre { font-size: 8.5pt; line-height: 1.5; background: #0f172a; color: #e2e8f0; padding: 7pt 10pt; border-radius: 5pt; margin: 4pt 0 8pt; white-space: pre-wrap; break-inside: avoid; }
+pre .c { color: #94a3b8; }
+section { margin-bottom: 12pt; }
+.break { break-before: page; }
+.keep { break-inside: avoid; }
+
+.kicker { font-size: 8.5pt; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--phone); }
+.lead { font-size: 11.2pt; line-height: 1.45; color: #1e293b; max-width: 165mm; margin-bottom: 4pt; }
+.meta { font-size: 8.5pt; color: var(--faint); margin-bottom: 10pt; }
+
+figure { margin: 6pt 0 8pt; break-inside: avoid; }
+figcaption { font-size: 8.3pt; color: var(--faint); margin-top: 3pt; }
+svg text { font-family: "Ubuntu Sans", sans-serif; }
+svg .t { font-size: 12px; font-weight: 600; fill: #0f172a; }
+svg .s { font-size: 10px; fill: #475569; }
+svg .m { font-size: 10px; fill: #0f172a; font-family: "Ubuntu Sans Mono", monospace; }
+svg .l { font-size: 9px; font-weight: 500; fill: #64748b; }
+
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6pt; margin: 8pt 0 10pt; }
+.tile { border: 0.8pt solid var(--line); border-radius: 6pt; padding: 6pt 8pt; break-inside: avoid; }
+.tile b { display: block; font-size: 12.5pt; line-height: 1.2; }
+.tile span { font-size: 8.2pt; color: var(--muted); }
+
+table { width: 100%; border-collapse: collapse; font-size: 8.6pt; line-height: 1.4; margin: 4pt 0 9pt; }
+th, td { text-align: left; vertical-align: top; padding: 4pt 6pt; border-bottom: 0.6pt solid var(--line); }
+thead th { background: var(--soft); font-weight: 700; border-bottom: 1pt solid #94a3b8; }
+tr { break-inside: avoid; }
+td.k { font-weight: 600; white-space: nowrap; }
+th.phone, th.p4, th.teensy { color: #fff; background: var(--accent); }
+.compare td:first-child { font-weight: 600; color: var(--muted); width: 17%; }
+
+.tag { display: inline-block; font-size: 7.8pt; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #fff; background: var(--accent); padding: 1.5pt 6pt; border-radius: 3pt; margin-bottom: 3pt; }
+.need { background: var(--accent-bg); border-radius: 6pt; padding: 6pt 9pt; margin: 4pt 0 8pt; break-inside: avoid; }
+.need b { color: var(--accent); }
+
+.chain { display: flex; align-items: stretch; gap: 0; margin: 5pt 0 4pt; break-inside: avoid; }
+.chain .node { flex: 1 1 0; min-width: 0; border: 1pt solid var(--accent); background: #fff; border-radius: 5pt; padding: 4.5pt 6pt; font-weight: 600; font-size: 8.8pt; line-height: 1.3; }
+.chain .node.dim { border-color: #94a3b8; }
+.chain .node.hl { background: var(--accent-bg); }
+.chain .node small { display: block; font-weight: 400; font-size: 7.8pt; color: var(--muted); margin-top: 1pt; }
+.chain .arrow { flex: 0 0 auto; align-self: center; padding: 0 4pt; color: var(--accent); font-weight: 700; font-size: 11pt; }
+.chain .arrow small { display: block; font-size: 6.8pt; font-weight: 500; color: var(--faint); text-align: center; line-height: 1; }
+.chain-note { font-size: 8.2pt; color: var(--muted); margin: 0 0 8pt; }
+
+.callout { border-left: 3pt solid var(--warn); background: var(--warn-bg); border-radius: 0 5pt 5pt 0; padding: 5pt 9pt; margin: 5pt 0 8pt; break-inside: avoid; }
+.callout b { color: var(--warn); }
+.note { border-left: 3pt solid var(--accent); background: var(--accent-bg); border-radius: 0 5pt 5pt 0; padding: 5pt 9pt; margin: 5pt 0 8pt; break-inside: avoid; }
+
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12pt; }
+.icons { display: flex; gap: 16pt; align-items: center; margin: 4pt 0 8pt; }
+.icons figure { margin: 0; text-align: center; }
+.icons img { width: 15mm; height: 15mm; display: block; margin: 0 auto 2pt; }
+.icons figcaption { font-size: 8.3pt; color: var(--ink); font-weight: 600; }
+
+.windows { display: grid; grid-template-columns: 1fr 1fr; gap: 10pt; margin: 6pt 0 8pt; break-inside: avoid; }
+.win { border: 1pt solid #94a3b8; border-radius: 5pt; overflow: hidden; font-size: 8.3pt; }
+.win .bar { background: #1e293b; color: #e2e8f0; padding: 3pt 7pt; font-weight: 600; }
+.win .bar i { float: right; font-style: normal; letter-spacing: 2pt; color: #94a3b8; }
+.win .body { padding: 5pt 7pt; font-family: "Ubuntu Sans Mono", monospace; font-size: 7.6pt; line-height: 1.45; color: #334155; background: #f8fafc; }
+.win.p4 { border-color: var(--p4); }
+.win.teensy { border-color: var(--teensy); }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ page 1: overview -->
+<section>
+  <div class="kicker">Pindad UGV - UAV &nbsp;·&nbsp; SJRC F22 S2 PRO+</div>
+  <h1>Drone link system guide</h1>
+  <p class="lead">How each drone's remote reaches the DGX Spark ground station: through the phone app, an ESP32-P4
+    board or a Teensy 4.1 board. It covers the wiring, the addresses, how to open a window per drone, and what to
+    check when something doesn't connect.</p>
+  <div class="meta">Version 1.0 · 3 December 2026 · Repository: Reverse-Engineer-Drone-SJRC-F22S2</div>
+
+  <figure>
+    <svg viewBox="0 0 700 312" width="100%" role="img" aria-label="Three links from the remotes to the DGX Spark">
+      <!-- row 1: phone -->
+      <rect x="6" y="22" width="74" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="43" y="44" text-anchor="middle">Drone</text>
+      <text class="s" x="43" y="60" text-anchor="middle">F22 S2 PRO+</text>
+      <line x1="80" y1="48" x2="122" y2="48" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
+      <text class="l" x="101" y="41" text-anchor="middle">2.4 GHz</text>
+      <rect x="122" y="22" width="84" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="164" y="44" text-anchor="middle">Remote</text>
+      <text class="s" x="164" y="60" text-anchor="middle">SJRC</text>
+      <line x1="206" y1="48" x2="252" y2="48" stroke="#047857" stroke-width="2"/>
+      <text class="l" x="229" y="41" text-anchor="middle">USB</text>
+      <rect x="252" y="18" width="140" height="60" rx="8" fill="#ecfdf5" stroke="#047857" stroke-width="1.6"/>
+      <text class="t" x="322" y="38" text-anchor="middle" fill="#047857">A · Phone + app</text>
+      <text class="s" x="322" y="53" text-anchor="middle">Pindad UGV - UAV</text>
+      <text class="s" x="322" y="67" text-anchor="middle">address from the Wi-Fi</text>
+      <line x1="392" y1="48" x2="452" y2="48" stroke="#047857" stroke-width="2" stroke-dasharray="5 3"/>
+      <text class="l" x="422" y="41" text-anchor="middle">Wi-Fi</text>
+      <text class="l" x="422" y="62" text-anchor="middle">TCP 9000</text>
+      <rect x="452" y="22" width="96" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="500" y="44" text-anchor="middle">Wi-Fi network</text>
+      <text class="s" x="500" y="60" text-anchor="middle">router or hotspot</text>
+      <line x1="548" y1="48" x2="584" y2="48" stroke="#047857" stroke-width="2" stroke-dasharray="5 3"/>
+
+      <!-- row 2: ESP32-P4 -->
+      <rect x="6" y="130" width="74" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="43" y="152" text-anchor="middle">Drone 1</text>
+      <text class="s" x="43" y="168" text-anchor="middle">F22 S2 PRO+</text>
+      <line x1="80" y1="156" x2="122" y2="156" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
+      <text class="l" x="101" y="149" text-anchor="middle">2.4 GHz</text>
+      <rect x="122" y="130" width="84" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="164" y="152" text-anchor="middle">Remote #1</text>
+      <text class="s" x="164" y="168" text-anchor="middle">SJRC</text>
+      <line x1="206" y1="156" x2="252" y2="156" stroke="#1d4ed8" stroke-width="2"/>
+      <text class="l" x="229" y="149" text-anchor="middle">USB</text>
+      <rect x="252" y="126" width="140" height="60" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="1.6"/>
+      <text class="t" x="322" y="146" text-anchor="middle" fill="#1d4ed8">B · ESP32-P4 board</text>
+      <text class="m" x="322" y="162" text-anchor="middle">192.168.50.2</text>
+      <text class="s" x="322" y="176" text-anchor="middle">bridge firmware</text>
+      <line x1="392" y1="156" x2="452" y2="156" stroke="#1d4ed8" stroke-width="2"/>
+      <text class="l" x="422" y="149" text-anchor="middle">Ethernet</text>
+      <text class="l" x="422" y="170" text-anchor="middle">TCP 9000</text>
+
+      <!-- row 3: Teensy -->
+      <rect x="6" y="238" width="74" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="43" y="260" text-anchor="middle">Drone 2</text>
+      <text class="s" x="43" y="276" text-anchor="middle">F22 S2 PRO+</text>
+      <line x1="80" y1="264" x2="122" y2="264" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
+      <text class="l" x="101" y="257" text-anchor="middle">2.4 GHz</text>
+      <rect x="122" y="238" width="84" height="52" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="164" y="260" text-anchor="middle">Remote #2</text>
+      <text class="s" x="164" y="276" text-anchor="middle">SJRC</text>
+      <line x1="206" y1="264" x2="252" y2="264" stroke="#c2410c" stroke-width="2"/>
+      <text class="l" x="229" y="257" text-anchor="middle">USB</text>
+      <rect x="252" y="234" width="140" height="60" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="1.6"/>
+      <text class="t" x="322" y="254" text-anchor="middle" fill="#c2410c">C · Teensy 4.1 board</text>
+      <text class="m" x="322" y="270" text-anchor="middle">192.168.50.3</text>
+      <text class="s" x="322" y="284" text-anchor="middle">bridge firmware</text>
+      <line x1="392" y1="264" x2="452" y2="264" stroke="#c2410c" stroke-width="2"/>
+      <text class="l" x="422" y="257" text-anchor="middle">Ethernet</text>
+      <text class="l" x="422" y="278" text-anchor="middle">TCP 9000</text>
+
+      <!-- switch -->
+      <rect x="452" y="130" width="96" height="160" rx="8" fill="#fff" stroke="#94a3b8" stroke-width="1.3"/>
+      <text class="t" x="500" y="199" text-anchor="middle">Ethernet</text>
+      <text class="t" x="500" y="214" text-anchor="middle">switch</text>
+      <text class="s" x="500" y="232" text-anchor="middle">or a direct cable</text>
+      <text class="s" x="500" y="245" text-anchor="middle">for one board</text>
+      <line x1="548" y1="210" x2="584" y2="210" stroke="#334155" stroke-width="2"/>
+
+      <!-- DGX -->
+      <rect x="584" y="18" width="110" height="276" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="1.6"/>
+      <text class="l" x="639" y="45" text-anchor="middle">Wi-Fi</text>
+      <text class="l" x="639" y="56" text-anchor="middle">(phone link)</text>
+      <text class="t" x="639" y="112" text-anchor="middle" style="font-size:13.5px">DGX Spark</text>
+      <text class="s" x="639" y="127" text-anchor="middle">ground station</text>
+      <text class="s" x="639" y="148" text-anchor="middle">one window</text>
+      <text class="s" x="639" y="160" text-anchor="middle">per drone</text>
+      <text class="l" x="639" y="203" text-anchor="middle">Ethernet enP7s7</text>
+      <text class="m" x="639" y="217" text-anchor="middle">192.168.50.1</text>
+      <text class="l" x="639" y="268" text-anchor="middle">RTSP · MAVLink</text>
+      <text class="l" x="639" y="279" text-anchor="middle">(optional)</text>
+    </svg>
+    <figcaption>Figure 1. The three links. Each remote flies one drone. Every link carries the drone's telemetry,
+      its video and the flight commands to and from the DGX Spark on TCP port 9000.</figcaption>
+  </figure>
+
+  <h3 style="margin-top:4pt">How it works</h3>
+  <ul>
+    <li><b>Something has to play the phone.</b> The SJRC remote is a USB <i>host</i> that expects an Android phone on
+      its USB port, in "Android accessory" mode. The DGX Spark's USB ports are host-only too, so the remote can't plug
+      into it directly.</li>
+    <li><b>Three things can.</b> The Pindad UGV - UAV app on a phone, or a bridge board that runs this project's
+      firmware: an ESP32-P4 or a Teensy 4.1. Each poses as the phone and relays everything over the network.</li>
+    <li><b>What travels.</b> Telemetry, status and the H.265 1280×720 video (about 440 KB/s) come from the remote.
+      Flight commands go back to it. The bridge boards also send the remote's once-a-second heartbeats themselves.</li>
+    <li><b>On the DGX Spark, one window flies one drone.</b> Each window connects to one link, and its title shows
+      that link's address.</li>
+  </ul>
+
+  <div class="tiles">
+    <div class="tile"><b class="mono">TCP 9000</b><span>the link on every bridge and on the phone</span></div>
+    <div class="tile"><b class="mono">192.168.50.1</b><span>the DGX Spark's Ethernet port</span></div>
+    <div class="tile"><b class="mono">.2 · .3</b><span>ESP32-P4 (drone 1) · Teensy 4.1 (drone 2)</span></div>
+    <div class="tile"><b>1 per drone</b><span>one link, one remote, one window</span></div>
+  </div>
+</section>
+
+<!-- ============================================================ page 2: addresses, choosing -->
+<section class="break">
+  <h2>Addresses and ports</h2>
+  <table>
+    <thead><tr><th style="width:24%">Device</th><th style="width:14%">Address</th><th style="width:18%">Ports</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td class="k">DGX Spark<br><span style="font-weight:400;color:#475569">Ethernet port <code>enP7s7</code></span></td>
+          <td class="mono">192.168.50.1/24</td><td>none</td>
+          <td>NetworkManager profile <code>pindad-bridge</code>: a fixed address that is never the default route,
+            so the internet stays on Wi-Fi.</td></tr>
+      <tr><td class="k" style="color:#1d4ed8">ESP32-P4 bridge<br><span style="font-weight:400;color:#475569">drone 1</span></td>
+          <td class="mono">192.168.50.2</td><td>TCP 9000 ground station</td>
+          <td>Asks for an address first (DHCP), and takes 192.168.50.2 when no router answers within 6 s.
+            Log: serial on its USB-C "UART" port, 115200 baud.</td></tr>
+      <tr><td class="k" style="color:#c2410c">Teensy 4.1 bridge<br><span style="font-weight:400;color:#475569">drone 2</span></td>
+          <td class="mono">192.168.50.3</td><td>TCP 9000 ground station<br>TCP 9001 log</td>
+          <td>Fixed address: keep it on the DGX's 192.168.50.x network.</td></tr>
+      <tr><td class="k" style="color:#047857">Phone with the app</td>
+          <td>its Wi-Fi address</td><td>TCP 9000</td>
+          <td>Given by the Wi-Fi network. The app shows it in Settings › UGV / PC link › Link address.</td></tr>
+      <tr><td class="k">Ground-station window<br><span style="font-weight:400;color:#475569">on the DGX</span></td>
+          <td>none</td><td>127.0.0.1:8081, 8082…<br>RTSP 8554, 8555…<br>UDP 14550</td>
+          <td>Each window takes the next free ports. 8081+ carries the window's own video and is local only.
+            RTSP is <code>rtsp://DGX:8554/drone</code> and needs the <code>gir1.2-gst-rtsp-server-1.0</code>
+            package. MAVLink runs only when started with <code>--mavlink</code>.</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><b>Keep the bridges' switch away from routers.</b> On a network with a DHCP server, the
+    ESP32-P4 takes an address from it instead of 192.168.50.2, and <code>--esp32p4</code> won't find it.</div>
+
+  <h2 style="margin-top:12pt">Choosing a link</h2>
+  <table class="compare">
+    <thead><tr><th></th><th class="phone">A · Phone</th><th class="p4">B · ESP32-P4 board</th><th class="teensy">C · Teensy 4.1 board</th></tr></thead>
+    <tbody>
+      <tr><td>Remote plugs into</td><td>the phone, with the remote's phone cable</td>
+          <td>the board's bottom-left USB-A, through an OTG adapter and an A-to-A cable whose 5 V wire is cut</td>
+          <td>the Teensy's micro-USB, with a USB-C to micro-USB data cable</td></tr>
+      <tr><td>USB to the remote</td><td>the phone's</td><td>high speed, 480 Mbit/s</td><td>high speed, 480 Mbit/s</td></tr>
+      <tr><td>To the DGX</td><td>Wi-Fi</td><td>Ethernet</td><td>Ethernet</td></tr>
+      <tr><td>Address</td><td>the phone's Wi-Fi address</td><td class="mono">192.168.50.2</td><td class="mono">192.168.50.3</td></tr>
+      <tr><td>Power</td><td>the phone's battery</td><td>a DGX USB port, into the board's USB-C "UART"</td><td>the remote, through the same cable</td></tr>
+      <tr><td>Log</td><td>the app: Settings › Event log</td><td>serial on the USB-C "UART", 115200 baud</td><td><code>nc -d 192.168.50.3 9001</code></td></tr>
+      <tr><td>Start on the DGX</td><td><code>./run-gui.sh tcp://PHONE_IP:9000</code></td>
+          <td><code>./run-gui.sh --esp32p4</code> or the Drone 1 icon</td><td><code>./run-gui.sh --teensy</code> or the Drone 2 icon</td></tr>
+      <tr><td>Tested</td><td>the PC test tools on the real drone</td><td>flown: take-off and landing from the DGX, video about 440 KB/s</td>
+          <td>video 439 KB/s, telemetry, take-off from the DGX</td></tr>
+      <tr><td>Good for</td><td>no extra hardware; the phone still shows its own cockpit</td><td>a fixed set-up on Ethernet</td>
+          <td>a fixed set-up on Ethernet; small, powered by the remote</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- ============================================================ link A: phone -->
+<section class="break phone">
+  <div class="tag">Link A</div>
+  <h2>Phone with the Pindad UGV - UAV app</h2>
+  <div class="need"><b>You need:</b> an Android 8.0+ phone with Pindad UGV - UAV 1.4
+    (<code>releases/Pindad-UGV-UAV-1.4.apk</code>); the remote's phone cable (USB-C at the remote, Type-C or
+    micro-USB at the phone); a Wi-Fi network the DGX Spark is on too, either a router or the phone's own hotspot.</div>
+
+  <div class="chain">
+    <div class="node dim">Drone<small>2.4 GHz radio</small></div><div class="arrow">⇄</div>
+    <div class="node dim">Remote<small>USB-C "communication" port (not the charging port)</small></div><div class="arrow">→<small>cable</small></div>
+    <div class="node hl">Phone<small>Pindad UGV - UAV app</small></div><div class="arrow">⇢<small>Wi-Fi</small></div>
+    <div class="node dim">DGX Spark<small>window: tcp://PHONE_IP:9000</small></div>
+  </div>
+  <p class="chain-note">The app plays the Android phone the remote expects, and also serves TCP 9000 for the DGX.</p>
+
+  <h3>Steps</h3>
+  <ol>
+    <li>Disable the official SJ F PRO app (Android Settings › Apps) so it doesn't grab the remote.</li>
+    <li>Open Pindad UGV - UAV <b>first</b>, then plug the remote into the phone, then tap <b>Connect</b>.</li>
+    <li>Put the phone and the DGX on the same Wi-Fi network, or join the DGX to the phone's hotspot.</li>
+    <li>In the app, open Settings › UGV / PC link and read the <b>Link address</b>, for example
+      <code>192.168.1.23 (Wi-Fi) · TCP port 9000</code>. A hotspot address shows as "(hotspot)".</li>
+    <li>Turn on <b>Send video to PC</b> to get the video on the DGX. It uses about 3.5 Mbit/s of Wi-Fi.</li>
+    <li>Turn on <b>PC control</b> so the DGX can fly (slide to confirm). The app then stops sending its own flight
+      commands, and its flight buttons are blocked until PC control is off again.</li>
+    <li>On the DGX: <code>./run-gui.sh tcp://192.168.1.23:9000</code>, using the address from step 4.</li>
+  </ol>
+  <div class="callout"><b>Unplug the remote before closing or updating the app.</b> On some phones, closing the link
+    while a USB read is pending crashes the phone.</div>
+  <div class="note"><b>Prefer 5 GHz Wi-Fi when you have it.</b> The remote flies the drone on 2.4 GHz, and a 2.4 GHz
+    radio right next to it can shorten its range. For the same reason, the bridge boards use Ethernet.</div>
+</section>
+
+<!-- ============================================================ link B: ESP32-P4 -->
+<section class="break p4">
+  <div class="tag">Link B · drone 1</div>
+  <h2>ESP32-P4 bridge board</h2>
+  <div class="need"><b>You need:</b> a Waveshare ESP32-P4-Module-DEV-KIT with the bridge firmware
+    (<code>bridge/esp32p4</code>); a USB-C OTG adapter (USB-C male to USB-A female); a USB A-to-A cable with its red
+    5 V wire cut; a USB-C cable to the DGX; an Ethernet cable.</div>
+
+  <div class="chain">
+    <div class="node dim">Remote #1<small>USB-C "communication" port</small></div><div class="arrow">→</div>
+    <div class="node">OTG adapter<small>USB-C male → USB-A female</small></div><div class="arrow">→</div>
+    <div class="node">USB A-to-A cable<small>red 5 V wire cut</small></div><div class="arrow">→</div>
+    <div class="node hl">ESP32-P4 board<small>bottom-left USB-A, jumper H3 removed</small></div>
+  </div>
+  <div class="chain">
+    <div class="node hl">Board USB-C "UART"<small>the USB-C labelled UART</small></div><div class="arrow">→</div>
+    <div class="node dim">DGX USB port<small>power, log and firmware</small></div>
+    <div style="flex:0 0 14pt"></div>
+    <div class="node hl">Board Ethernet</div><div class="arrow">→</div>
+    <div class="node dim">DGX Ethernet port<small>or the switch</small></div>
+  </div>
+
+  <div class="callout"><b>Remove jumper H3.</b> Without it, the board's high-speed USB goes to the bottom-left USB-A
+    (the left stack, next to the jumper). With H3 fitted, the USB goes to the board's hub and the remote gets no
+    connection.</div>
+  <div class="callout"><b>Cut the 5 V wire.</b> The board's USB-A ports always supply 5 V, and so does the remote.
+    Never connect the remote to a USB-A port with an ordinary cable.</div>
+
+  <div class="cols">
+    <div>
+      <h3>Start</h3>
+      <ol>
+        <li>Plug the board's USB-C "UART" into a DGX USB port to power it. Connect its Ethernet to the DGX or the
+          switch.</li>
+        <li>Switch on the remote and the drone, then connect the remote through the adapter and cable.</li>
+        <li>On the DGX: <code>./run-gui.sh --esp32p4</code>, or double-click <b>Drone 1 · ESP32-P4</b>.</li>
+        <li>The window shows "Connected to the remote (bridge at 192.168.50.2:9000)", then the flight controller
+          version and "Video: H265 1280x720".</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Log and firmware</h3>
+      <ul>
+        <li><b>Log:</b> serial at 115200 baud on the "UART" port (<code>/dev/serial/by-id/usb-1a86_*</code>).
+          "USB link to the remote: high speed." means the remote is on the right port. "No router answered: using
+          the fixed address 192.168.50.2" is normal on a direct cable or a plain switch.</li>
+        <li><b>Opening the port restarts the board:</b> never during a flight.</li>
+        <li><b>Firmware:</b> <code>bridge/esp32p4/flash.sh</code> builds and loads it (ESP-IDF v6.1.1, the
+          high-speed build). Loading also restarts the board.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============================================================ link C: Teensy -->
+<section class="break teensy">
+  <div class="tag">Link C · drone 2</div>
+  <h2>Teensy 4.1 bridge board</h2>
+  <div class="need"><b>You need:</b> a Teensy 4.1 <b>with the Ethernet chip</b> (not the "NE" version) and the
+    bridge firmware (<code>bridge/teensy41</code>); the PJRC Ethernet kit (MagJack board and ribbon cable), soldered;
+    a USB-C to micro-USB <b>data</b> cable; an Ethernet cable.</div>
+
+  <div class="chain">
+    <div class="node dim">Remote #2<small>USB-C "communication" port</small></div><div class="arrow">→</div>
+    <div class="node">USB-C to micro-USB<small>data cable, not charge-only</small></div><div class="arrow">→</div>
+    <div class="node hl">Teensy 4.1 micro-USB<small>the remote powers the Teensy</small></div>
+  </div>
+  <div class="chain">
+    <div class="node hl">Teensy Ethernet pins<small>2×3 header</small></div><div class="arrow">→</div>
+    <div class="node">Kit ribbon cable<small>turned as in PJRC's photos</small></div><div class="arrow">→</div>
+    <div class="node">MagJack board<small>PJRC Ethernet kit</small></div><div class="arrow">→</div>
+    <div class="node dim">DGX Ethernet port<small>or the switch</small></div>
+  </div>
+  <ul>
+    <li>The micro-USB is the port the remote uses. The 5-pin USB host header stays unused.</li>
+    <li>Don't feed a second 5 V supply into VIN while the remote powers the board, unless the VIN–VUSB pads on the
+      back are cut.</li>
+  </ul>
+
+  <div class="cols">
+    <div>
+      <h3>Start</h3>
+      <ol>
+        <li>Connect the Ethernet, then plug the remote's cable into the Teensy. The remote powers it.</li>
+        <li>The LED (pin 13) <b>blinks</b> while the Teensy waits for the remote, and stays <b>on</b> once the
+          remote is connected.</li>
+        <li>On the DGX: <code>./run-gui.sh --teensy</code>, or double-click <b>Drone 2 · Teensy</b>.</li>
+        <li>The window shows "Connected to the remote (bridge at 192.168.50.3:9000)", then the flight controller
+          version and the video.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>Log and firmware</h3>
+      <ul>
+        <li><b>Log:</b> <code>nc -d 192.168.50.3 9001</code>. Reading it doesn't disturb the link. A status line
+          comes every 15 s.</li>
+        <li><b>Firmware:</b> unplug the Teensy from the remote and plug it into a DGX USB-C port with the same cable.
+          Run <code>bridge/teensy41/flash.sh</code> and press the button on the Teensy, then plug it back into the
+          remote.</li>
+      </ul>
+    </div>
+  </div>
+  <p style="margin-top:4pt"><b>A status line from the test flight</b> (video on, nothing lost):</p>
+  <pre>remote=connected ground station=connected link=up video=on | from remote 439 KB/s in 900 transfers/s |
+to remote 23 frames/s in 20 transfers/s, replaced 0 lost 0 | network dropped 0 KB</pre>
+</section>
+
+<!-- ============================================================ running -->
+<section class="break">
+  <h2>Running the ground station on the DGX Spark</h2>
+  <pre><span class="c"># from the repository</span>
+cd dgx-spark
+./run-gui.sh --esp32p4               <span class="c"># drone 1: the ESP32-P4 bridge (192.168.50.2)</span>
+./run-gui.sh --teensy                <span class="c"># drone 2: the Teensy 4.1 bridge (192.168.50.3)</span>
+./run-gui.sh tcp://PHONE_IP:9000     <span class="c"># a drone through the phone app</span>
+./install-launchers.sh               <span class="c"># once: the two desktop icons</span></pre>
+
+  <div class="icons">
+    <figure><img src="../../dgx-spark/launchers/drone1-esp32p4.png" alt=""><figcaption>Drone 1 · ESP32-P4</figcaption></figure>
+    <figure><img src="../../dgx-spark/launchers/drone2-teensy.png" alt=""><figcaption>Drone 2 · Teensy</figcaption></figure>
+    <p style="flex:1;margin:0;font-size:8.8pt"><b>Desktop icons</b> are in the app grid and on the desktop. A
+      double-click opens that drone's window. Its messages go to <code>~/.cache/pindad-gcs/esp32p4.log</code> or
+      <code>teensy.log</code>. If the window can't start, for example because it is already open, a desktop
+      notification says why.</p>
+  </div>
+
+  <ul>
+    <li><b>One window per drone.</b> A second window for the same link is refused, and each bridge accepts one
+      ground station at a time.</li>
+    <li><b>Order doesn't matter.</b> A window keeps retrying until its link answers, and a bridge waits for its
+      remote.</li>
+    <li><b>Startup messages:</b> "Connected to the remote (bridge at …)", "Relay answered the startup handshake.",
+      "Flight controller: …" and "Video: H265 1280x720".</li>
+    <li><b><code>tcp://auto</code></b> searches the DGX's networks and takes the first link that answers. With both
+      boards connected, use the flags instead.</li>
+  </ul>
+
+  <h3>Two drones at once</h3>
+  <p>The DGX has one Ethernet port. Connect it and both boards to a small Ethernet switch (any unmanaged one), then
+    open both windows. Each window flies its own drone, and its title shows which:</p>
+  <div class="windows">
+    <div class="win p4"><div class="bar">Pindad UGV - UAV &nbsp;(192.168.50.2)<i>— ▢ ✕</i></div>
+      <div class="body">Connected to the remote (bridge at 192.168.50.2:9000).<br>Video: H265 1280x720</div></div>
+    <div class="win teensy"><div class="bar">Pindad UGV - UAV &nbsp;(192.168.50.3)<i>— ▢ ✕</i></div>
+      <div class="body">Connected to the remote (bridge at 192.168.50.3:9000).<br>Video: H265 1280x720</div></div>
+  </div>
+
+  <h3>Setting up a DGX (once)</h3>
+  <p>Give the Ethernet port its address. Type this yourself; it needs administrator rights:</p>
+  <pre>sudo nmcli con add type ethernet ifname enP7s7 con-name pindad-bridge \
+    ipv4.method manual ipv4.addresses 192.168.50.1/24 ipv4.never-default yes ipv6.method link-local</pre>
+  <p>Check it with <code>ip -br addr show enP7s7</code>, which should show <code>UP 192.168.50.1/24</code> once a
+    board is connected, then <code>ping 192.168.50.2</code> or <code>ping 192.168.50.3</code>.</p>
+  <ul>
+    <li><b>Software on the DGX:</b> Python with PySide6 and Qt WebEngine in <code>~/drone-re/venv-qt</code>, plus
+      libraries installed without root in <code>~/drone-re/tools</code> (the Qt libraries and the H.265 decoder).
+      <code>run-gui.sh</code> sets them up.</li>
+    <li><b>Another Linux computer:</b> see <code>dgx-spark/README.md</code> for the packages.</li>
+  </ul>
+</section>
+
+<!-- ============================================================ troubleshooting, safety -->
+<section class="break">
+  <h2>Checks and troubleshooting</h2>
+  <table>
+    <thead><tr><th style="width:34%">What you see</th><th>What to check</th></tr></thead>
+    <tbody>
+      <tr><td>The window keeps retrying the link</td>
+          <td>Check that the board has power and its Ethernet light is on, then <code>ping 192.168.50.2</code> or
+            <code>.3</code>. The DGX port should show 192.168.50.1/24 (<code>ip -br addr show enP7s7</code>).
+            Phone: is it on the same Wi-Fi? Compare with the address in Settings › UGV / PC link.</td></tr>
+      <tr><td>"A ground station for … is already running"</td>
+          <td>That drone's window is already open: use it, or close it first.</td></tr>
+      <tr><td>Bridge log: "Refused a second ground station"</td>
+          <td>Another window or computer is connected to this bridge.</td></tr>
+      <tr><td>ESP32-P4: no "USB link to the remote: high speed."</td>
+          <td>Is the remote in the bottom-left USB-A? Is jumper H3 removed? Is the remote connected through the OTG
+            adapter and the A-to-A cable with the cut 5 V wire?</td></tr>
+      <tr><td>ESP32-P4 at another address</td>
+          <td>It was on a network with a router and took that router's address. Keep the bridges' switch separate
+            from routers.</td></tr>
+      <tr><td>Teensy LED keeps blinking</td>
+          <td>The remote is off, or the cable is charge-only.</td></tr>
+      <tr><td>Teensy LED on, but no ping</td>
+          <td>Check the Ethernet kit's ribbon cable (which way round it is), the MagJack's link light, and the cable to
+            the switch or DGX.</td></tr>
+      <tr><td>Telemetry but no video</td>
+          <td>Phone: turn on Send video to PC. Bridges: when the drone's messages stop for 3 s, the bridge pauses the
+            video so that control comes first. The video resumes by itself, and the log says "Video on".</td></tr>
+      <tr><td>No telemetry</td>
+          <td>Is the drone on, and paired with this remote?</td></tr>
+      <tr><td>Phone link: the DGX's commands do nothing</td>
+          <td>Turn on PC control in the app's Settings › UGV / PC link.</td></tr>
+    </tbody>
+  </table>
+
+  <h2 style="margin-top:14pt;border-color:#b91c1c">Safety</h2>
+  <ul>
+    <li><b>Remove the propellers</b> for any test that can start the motors. Fly outdoors, within sight and with the
+      remote in your hands, following your local rules.</li>
+    <li><b>Each remote keeps working while it is plugged into a link.</b> If anything looks wrong, take over with the
+      remote or press Stop in the window.</li>
+    <li><b>The links never send the remote's power or firmware-upgrade frames</b> (types 18 and 20), and the
+      ground station sends no calibration commands.</li>
+    <li><b>During a flight, never open the ESP32-P4's serial log or load firmware into a board:</b> both restart the
+      board.</li>
+    <li><b>Phone:</b> unplug the remote before closing or updating the app.</li>
+    <li><b>One window per drone.</b> Each link accepts one ground station, so two pilots never fight over a
+      drone.</li>
+  </ul>
+</section>
+
+</body>
+</html>

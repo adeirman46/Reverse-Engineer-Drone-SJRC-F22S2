@@ -1,8 +1,8 @@
 """The link to the SJRC remote, through one of three backends:
 
-  tcp://HOST   a bridge relays the remote over the network (TCP 9000): the USB bridge board
-               (pindad_gcs.bridge on a Raspberry Pi Zero 2 W, see bridge/README.md) or the Android
-               app on a phone (flight commands need "PC control" on in its Settings).
+  tcp://HOST   a bridge relays the remote over the network (TCP 9000): a USB bridge board (ESP32-P4 or
+               Teensy 4.1 firmware, or pindad_gcs.bridge on a Raspberry Pi; see bridge/README.md) or the
+               Android app on a phone (flight commands need "PC control" on in its Settings).
                tcp://auto searches the local network for the bridge. This is the DGX Spark's link:
                its USB ports are host-only, so the remote cannot plug into it directly.
   gadget       this computer poses as the Android phone itself (needs a USB *device* port, e.g. a
@@ -72,8 +72,8 @@ class Link:
         if self.backend.sends_heartbeats:
             threading.Thread(target=self._heartbeats, name="heartbeat", daemon=True).start()
         else:
-            # A bridge sends the remote's heartbeats itself; ask it for video. The ESP32 bridge passes the request
-            # on only while the drone's data still gets through its full-speed USB port.
+            # A bridge sends the remote's heartbeats itself; ask it for video. The ESP32-P4 and Teensy bridges
+            # pass the request on only while the drone's messages keep arriving (control comes first).
             threading.Thread(target=self._video_requests, name="video-request", daemon=True).start()
 
     # called by the backend

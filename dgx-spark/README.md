@@ -19,7 +19,8 @@ the phone:
 
 | Bridge | Status |
 | --- | --- |
-| **USB bridge board** (Raspberry Pi 4/5 with Ethernet, see [`../bridge`](../bridge/)) | network side tested; USB side not yet tested with the remote |
+| **ESP32-P4 board**, 192.168.50.2 (see [`../bridge`](../bridge/)) | works: flown from the window |
+| **Teensy 4.1 board**, 192.168.50.3 (see [`../bridge`](../bridge/)) | works: video, telemetry, take-off from the window |
 | **The Android app** on a phone (PC control on in its Settings) | works |
 
 ## Install (DGX OS / Ubuntu 24.04)
@@ -37,7 +38,16 @@ python3 -m venv --system-site-packages ~/venv-gcs          # system site package
 
 ## Run
 
-From this folder (`dgx-spark`):
+On the DGX Spark, `run-gui.sh` starts the window with the libraries installed there without root:
+
+```bash
+./run-gui.sh --esp32p4               # drone 1: the ESP32-P4 bridge (192.168.50.2)
+./run-gui.sh --teensy                # drone 2: the Teensy 4.1 bridge (192.168.50.3), in a second window
+./run-gui.sh tcp://PHONE_IP:9000     # the phone app as the bridge
+./install-launchers.sh               # once: desktop icons "Drone 1 · ESP32-P4" and "Drone 2 · Teensy"
+```
+
+With Python directly, from this folder (`dgx-spark`):
 
 ```bash
 ~/venv-gcs/bin/python -m pindad_gcs                               # finds the bridge on the network
@@ -96,8 +106,9 @@ journalctl -u pindad-gcs -f
 | Cockpit window (PySide6) | runs with recorded drone data (telemetry, warnings, map, sticks) |
 | Phone app as the bridge | same link the PC test tools use on the real drone |
 | Battery estimate, take-off reasons, flight limits, no-fly clear, long missions | same logic as the Android app 1.4; offline tests with recorded and simulated data |
-| USB bridge board with the remote | **not yet tested** |
-| On-screen video decoding, MAVLink with QGroundControl | not yet tested |
+| ESP32-P4 and Teensy 4.1 bridges with the remote | video at about 440 KB/s and telemetry through both; take-off and landing from the window (ESP32-P4), take-off (Teensy) |
+| On-screen video decoding | H.265 1280x720 from the bridges (run-gui.sh adds the decoder) |
+| MAVLink with QGroundControl | not yet tested |
 
 ## Files
 
@@ -109,6 +120,8 @@ journalctl -u pindad-gcs -f
 | `pindad_gcs/video.py` | frame assembly, RTSP server, preview, photo and MP4 recording (GStreamer) |
 | `pindad_gcs/mavlink_bridge.py` | MAVLink telemetry and commands (pymavlink) |
 | `pindad_gcs/ui.py`, `qt_shim.js` | Qt window running the shared interface from `android/app/src/main/assets/ui` |
-| `pindad_gcs/bridge.py`, `gadget.py` | the USB bridge program (runs on the bridge board, see `../bridge`) |
+| `pindad_gcs/bridge.py`, `gadget.py` | the older Python bridge, for a Linux board with a USB device port; the ESP32-P4 and Teensy firmware (`../bridge`) replace it |
+| `run-gui.sh` | starts the window on the DGX Spark: `--esp32p4`, `--teensy` or a link; one window per bridge |
+| `install-launchers.sh`, `launchers/` | desktop icons for the two drones (`--remove` takes them away) |
 | `systemd/pindad-gcs.service` | start at boot |
 | `tests/test_offline.py` | offline tests (limits message, battery estimate, flight logic and mission distance checks with made-up telemetry): `python3 tests/test_offline.py` |

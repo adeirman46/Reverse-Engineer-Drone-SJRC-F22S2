@@ -2,7 +2,9 @@
 # Start the Pindad UGV - UAV ground station window (Qt) on this computer.
 #
 #   ./run-gui.sh                           the ESP32-P4 bridge on a direct cable (tcp://192.168.50.2:9000)
-#   ./run-gui.sh tcp://auto                search the local networks for a bridge (ESP32, Raspberry Pi, phone app)
+#   ./run-gui.sh --esp32p4                 the same: drone 1, the ESP32-P4 bridge (192.168.50.2)
+#   ./run-gui.sh --teensy                  drone 2, the Teensy 4.1 bridge (192.168.50.3), in a second window
+#   ./run-gui.sh tcp://auto                search the local networks for a bridge (ESP32-P4, Teensy, phone app)
 #   ./run-gui.sh tcp://192.168.8.20:9000   a bridge at a known address
 #   ./run-gui.sh replay:capture.bin        play a recorded capture (no drone needed)
 #   ./run-gui.sh tcp://auto --fullscreen   anything after the link goes to the app (python3 -m pindad_gcs -h)
@@ -35,16 +37,31 @@ if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
 fi
 
 link="tcp://192.168.50.2:9000"
-if [ $# -gt 0 ] && [[ "$1" != -* ]]; then
-    link="$1"
-    shift
-fi
+case "${1:-}" in
+    --esp32p4) link="tcp://192.168.50.2:9000"; shift ;;
+    --teensy)  link="tcp://192.168.50.3:9000"; shift ;;
+    -*|"") ;;
+    *) link="$1"; shift ;;
+esac
 
-# Two ground stations on one bridge keep taking the link from each other (the newest connection wins).
-if pid="$(pgrep -f "[p]indad_gcs --link" | head -n 1)" && [ -n "$pid" ]; then
-    echo "The ground station is already running (process $pid). Close its window first, or: kill $pid" >&2
+# One window per bridge, that is per drone. A second window on the same bridge gets nothing: the ESP32-P4 and Teensy
+# bridges refuse a second ground station, and on others the two would keep taking the link from each other.
+if pid="$(pgrep -f -- "[p]indad_gcs --link $link( |$)" | head -n 1)" && [ -n "$pid" ]; then
+    echo "A ground station for $link is already running (process $pid). Close its window first, or: kill $pid" >&2
     exit 1
 fi
+
+# Each window needs its own local ports (the video for the window, RTSP): the first free ones, unless given.
+free_port() {
+    local p=$1
+    while ss -Hltn "sport = :$p" | grep -q .; do
+        p=$((p + 1))
+    done
+    echo "$p"
+}
+ports=()
+[[ " $* " == *" --preview-port"* ]] || ports+=(--preview-port "$(free_port 8081)")
+[[ " $* " == *" --rtsp-port"* || " $* " == *" --no-rtsp "* ]] || ports+=(--rtsp-port "$(free_port 8554)")
 
 if ! "$py" -c "import PySide6.QtWebEngineWidgets" 2>/dev/null && ! "$py" -c "import PyQt5.QtWebEngineWidgets" 2>/dev/null; then
     echo "Qt WebEngine does not load with $py. Install PySide6 (pip) or python3-pyqt5.qtwebengine (apt)," >&2
@@ -54,4 +71,4 @@ fi
 
 cd "$here"
 echo "Ground station: link $link, Python $py"
-exec "$py" -m pindad_gcs --link "$link" "$@"
+exec "$py" -m pindad_gcs --link "$link" "${ports[@]}" "$@"

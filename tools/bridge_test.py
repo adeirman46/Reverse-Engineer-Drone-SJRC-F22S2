@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """
-bridge_test.py - test a USB bridge board (ESP32-P4 or Raspberry Pi) without the remote and without the drone.
+bridge_test.py - test a USB bridge board (ESP32-P4, Teensy 4.1 or Raspberry Pi) without the remote and without
+the drone.
 
 This computer plays both ends: the remote, through a USB cable to the board's device port (the board must show
 up as 18d1:2d00, "Android Accessory"), and the ground station, over the network on TCP port 9000. Checks:
 
   1. the accessory handshake the remote may send (GET_PROTOCOL, SEND_STRING, START) and the reconnection,
-  2. the bridge's own heartbeats (frame types 1, 5, 3 every second),
+  2. the bridge's own heartbeats (frame types 1 and 5 every second; type 3, the video request, only while a
+     ground station asks for video),
   3. ground station -> remote: packets arrive as correct FF 56 53 frames, types 18 and 20 never arrive,
   4. remote -> ground station: a stream like the remote's video (about 450 KB/s) arrives byte for byte,
   5. the highest rate the USB link carries.
@@ -14,7 +16,7 @@ up as 18d1:2d00, "Android Accessory"), and the ground station, over the network 
 Needs pyusb (pip install pyusb) and permission for the USB device (Ubuntu's android rules give it to the
 logged-in user). Nothing here reaches a real remote or drone.
 
-Usage: python3 tools/bridge_test.py [--host BRIDGE_IP] [--seconds 10] [--rate 450]
+Usage: python3 tools/bridge_test.py [--host BRIDGE_IP] [--seconds 10] [--rate 450] [--usb-only]
 """
 import argparse
 import os
@@ -122,8 +124,9 @@ def test_heartbeats(dev, res):
     frames, _ = parse_frames(read_usb(dev, 3.5))
     types = [t for _, t, _, _ in frames]
     res.check(all(ok for *_, ok in frames), f"{len(frames)} frames from the bridge, all with a correct XOR")
-    res.check(types.count(1) >= 3 and types.count(5) >= 3 and types.count(3) >= 3,
-              f"heartbeats in 3.5 s: type 1 x{types.count(1)}, type 5 x{types.count(5)}, type 3 x{types.count(3)}")
+    res.check(types.count(1) >= 3 and types.count(5) >= 3,
+              f"heartbeats in 3.5 s: type 1 x{types.count(1)}, type 5 x{types.count(5)} (type 3 x{types.count(3)}: "
+              "the video request comes only while a ground station asks for video)")
     want = {1: P.HB_TYPE1, 5: P.HB_TYPE5, 3: P.HB_VIDEO}
     res.check(all(p == want[t] for _, t, p, _ in frames if t in want), "heartbeat payloads as in protocol.py")
     seqs = [s for s, *_ in frames]
@@ -186,6 +189,17 @@ def push(dev, data, rate_kbs):
     return sent / max(time.time() - t0, 1e-6) / 1024
 
 
+def test_usb_rate(dev, res, seconds):
+    """Without a ground station the bridge drops what the remote sends, but its USB side must still keep up."""
+    data = remote_stream(1000 * 1024 * seconds, seconds)
+    got_rate = push(dev, data, 0)
+    res.check(got_rate > 450, f"remote -> bridge over USB, as fast as possible: {got_rate:.0f} KB/s "
+              "(the video needs about 450)")
+    frames, _ = parse_frames(read_usb(dev, 2.5))
+    types = [t for _, t, _, _ in frames]
+    res.check(types.count(1) >= 2 and types.count(5) >= 2, "heartbeats still coming after the stream")
+
+
 def test_uplink(dev, host, res, seconds, rate):
     for label, kbs in ((f"{rate} KB/s, about the remote's video rate", rate), ("as fast as possible", 0)):
         sock = socket.create_connection((host, 9000), timeout=5)
@@ -217,19 +231,27 @@ def main():
     ap.add_argument("--seconds", type=int, default=10, help="length of each stream test")
     ap.add_argument("--rate", type=int, default=450, help="stream rate in KB/s like the remote's video (450)")
     ap.add_argument("--no-handshake", action="store_true", help="skip the accessory handshake")
+    ap.add_argument("--usb-only", action="store_true", help="only the USB checks (no network needed)")
     args = ap.parse_args()
     res = Results()
 
     print("USB (this computer plays the remote):")
     dev = find_board(3)
     if not res.check(dev is not None, "board found as 18d1:2d00 (Android accessory)"):
-        sys.exit("Plug the board's USB device port into this computer (on the ESP32-P4: the USB-C marked USB).")
+        sys.exit("Plug the board's USB device port into this computer (ESP32-P4: the bottom-left USB-A with jumper H3 "
+                 "off, through the OTG adapter; Teensy 4.1: its micro-USB).")
     if not args.no_handshake:
         dev = handshake(dev, res)
         if dev is None:
             sys.exit(1)
     open_board(dev)
     test_heartbeats(dev, res)
+    if args.usb_only:
+        test_usb_rate(dev, res, 3)
+        usb.util.release_interface(dev, 0)
+        usb.util.dispose_resources(dev)
+        print(f"\n{'All USB checks passed.' if not res.failed else f'{res.failed} check(s) failed.'}")
+        sys.exit(1 if res.failed else 0)
 
     print("Network (this computer plays the ground station):")
     host = args.host

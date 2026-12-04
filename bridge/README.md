@@ -1,56 +1,109 @@
 # USB bridge for the remote
 
-The SJRC remote is a USB **host** that expects an Android phone (Android Open Accessory). The DGX
-Spark's USB ports are host-only too (checked: no USB device controller), so the remote cannot plug into
-it directly. The bridge is a small Linux board with a USB **device** port that poses as the phone
-and relays everything over the network, exactly like the Android app's PC link:
+The SJRC remote is a USB **host** that expects an Android phone (Android Open Accessory). The DGX Spark's USB
+ports are host-only too, so the remote cannot plug into it directly. A bridge board poses as the phone and
+relays everything over Ethernet, on TCP port 9000. One board per remote, that is one per drone:
 
 ```
- remote ──USB──► bridge board ──Ethernet──► switch / Starlink router ──► DGX Spark (ground station)
-                 poses as the phone          TCP 9000                        python3 -m pindad_gcs
+ drone 1 ))) remote #1 ──USB──► ESP32-P4 board 192.168.50.2 ──Ethernet──┐
+                                                                        ├── switch ──Ethernet── DGX Spark 192.168.50.1
+ drone 2 ))) remote #2 ──USB──► Teensy 4.1     192.168.50.3 ──Ethernet──┘   one ground-station window per drone
 ```
 
-The bridge sends the remote's heartbeats itself and forwards the ground station's flight messages; the
-ground station finds it with `--link tcp://auto` (or `tcp://BRIDGE_IP:9000`).
+Both boards behave the same:
+- they send the remote's heartbeats themselves;
+- they serve one ground station at a time;
+- they pause the video when the drone's messages stop arriving;
+- they never send frame types 18 and 20 (power, relay firmware upgrade).
 
-**Status:** the network side is tested end to end with recorded drone data (video, telemetry and
-commands both ways). The USB gadget side is written to the kernel and AOA specifications but **not yet
-tested with the remote**: run it with the log visible the first time.
+| Board | Folder | Status (2026-12-03) |
+| --- | --- | --- |
+| **ESP32-P4** (Waveshare ESP32-P4-Module-DEV-KIT) | [`esp32p4/`](esp32p4/) | flown: take-off and landing from the window, video at about 440 KB/s |
+| **Teensy 4.1** with the PJRC Ethernet kit | [`teensy41/`](teensy41/) | works: video at 439 KB/s, telemetry, take-off from the window |
 
-## Which board
+The [system guide (PDF)](../docs/Pindad-UGV-UAV-system-guide.pdf) has the same information with diagrams,
+including the phone.
 
-| Board | USB device port | Network | Power |
-| --- | --- | --- | --- |
-| **Raspberry Pi 4 / Pi 5** (recommended) | USB-C (also the power input) | **Ethernet** | 5 V from the GPIO pins or a USB-C power + data splitter |
-| Raspberry Pi Zero 2 W (bench tests) | micro-USB "USB" | 2.4 GHz Wi-Fi only | from the remote through the same cable |
+## Addresses
 
-Prefer Ethernet: the remote flies the drone on 2.4 GHz, and a 2.4 GHz Wi-Fi radio right next to it can
-reduce the control range.
+| | Address | Ports |
+| --- | --- | --- |
+| DGX Spark, Ethernet port `enP7s7` | 192.168.50.1/24 (NetworkManager profile `pindad-bridge`) | |
+| ESP32-P4 bridge, drone 1 | 192.168.50.2: it asks for an address first and takes this one when no router answers within 6 s | TCP 9000 ground station; log on the board's USB-C "UART" port |
+| Teensy 4.1 bridge, drone 2 | 192.168.50.3, fixed | TCP 9000 ground station, TCP 9001 log |
 
-## Setup (Raspberry Pi OS Lite 64-bit)
+On another DGX, give its Ethernet port the address once (type it yourself):
 
-1. In `/boot/firmware/config.txt`, under `[all]`, add and reboot:
-   ```
-   dtoverlay=dwc2,dr_mode=peripheral
-   ```
-2. Power (Pi 4/5): the remote cannot power these boards. Feed 5 V through the GPIO pins or a USB-C
-   power + data splitter made for gadget mode, and do not connect the remote's 5 V line to the board's
-   5 V supply (the splitter or a data-only adapter keeps them apart).
-3. Copy this repository to the board (only Python 3 is needed, no extra packages), then:
-   ```bash
-   sudo ./bridge/setup_gadget.sh $USER                       # after every boot
-   cd dgx-spark && python3 -m pindad_gcs.bridge              # the bridge, port 9000
-   ```
-4. Plug the remote's phone cable into the board's USB device port and switch the remote on. The log
-   should show `Remote asked for accessory mode`, `Remote connected`, then `Ground station connected`
-   when the DGX Spark connects.
-
-To start at boot, use `pindad-bridge.service` (edit the user and path first):
 ```bash
-sudo cp bridge/pindad-bridge.service /etc/systemd/system/ && sudo systemctl enable --now pindad-bridge
+sudo nmcli con add type ethernet ifname enP7s7 con-name pindad-bridge \
+    ipv4.method manual ipv4.addresses 192.168.50.1/24 ipv4.never-default yes ipv6.method link-local
 ```
 
-## Without the board
+## Run
 
-The Android app does the same job: phone on the remote, app open and connected, **PC control** on in
-its Settings; the DGX Spark connects to the phone with `--link tcp://PHONE_IP:9000` (or `tcp://auto`).
+```bash
+cd dgx-spark
+./run-gui.sh --esp32p4    # drone 1: the ESP32-P4 bridge
+./run-gui.sh --teensy     # drone 2: the Teensy bridge, in a second window
+```
+
+You can also double-click the desktop icons **Drone 1 · ESP32-P4** and **Drone 2 · Teensy**. Install them once
+with `dgx-spark/install-launchers.sh`.
+- **Startup order doesn't matter.** The window retries every few seconds until its bridge answers, and the bridge
+  waits for its remote.
+- **One window per bridge.** A second window for the same bridge is refused, and the bridge accepts only one ground
+  station. The window title shows the bridge's address.
+- **Messages:** when started from an icon, the window's messages go to `~/.cache/pindad-gcs/esp32p4.log` or
+  `teensy.log`, and a refusal shows as a desktop notification.
+- **`tcp://auto`** searches the DGX's networks and takes the first bridge that answers. With both boards
+  connected, use the flags instead.
+
+## ESP32-P4 board (drone 1)
+
+```
+remote USB-C ──► USB-C OTG adapter (C male, A female) ──► USB A-to-A cable, red 5 V wire cut ──► bottom-left USB-A
+board USB-C "UART" ──► a DGX USB port                       (power, log, firmware)
+board Ethernet     ──► the DGX's Ethernet port or the switch
+```
+
+- **Remove jumper H3.** Without it, the high-speed USB goes to the bottom-left USB-A (the left stack, next to the
+  jumper). With H3 fitted, the USB goes to the board's hub instead, and the remote gets no connection.
+- **Cut the 5 V wire.** The board's USB-A ports always supply 5 V, and so does the remote. Never connect the remote
+  to a USB-A port through an ordinary cable.
+- **Log:** serial at 115200 baud on the "UART" port (`/dev/serial/by-id/usb-1a86_*`). Opening the port restarts the
+  board, so never open it during a flight.
+- **Firmware:** `esp32p4/flash.sh`. It uses ESP-IDF v6.1.1 and the high-speed build (`build-hs`). After loading,
+  the log shows "USB link to the remote: high speed."
+
+## Teensy 4.1 (drone 2)
+
+```
+remote USB-C ──► USB-C to micro-USB data cable ──► Teensy micro-USB   (the remote powers the Teensy)
+Teensy Ethernet pins ──► PJRC kit (MagJack) ──► the DGX's Ethernet port or the switch
+```
+
+- **Log:** `nc -d 192.168.50.3 9001`.
+- **LED:** steady while the remote is connected, blinking while the board waits for it.
+- **Firmware:** unplug the Teensy from the remote and plug it into a DGX USB-C port. Run `teensy41/flash.sh`, then
+  press the button on the Teensy. Details are in [`teensy41/README.md`](teensy41/README.md).
+
+## Two drones at once
+
+The DGX has one Ethernet port. Join it and both boards with a small Ethernet switch (any unmanaged one), then
+open both windows: each one flies its own drone.
+
+Prefer Ethernet throughout. The remotes fly the drones on 2.4 GHz, and a 2.4 GHz Wi-Fi radio right next to a
+remote can reduce its range.
+
+## Without a board: the phone
+
+The Android app does the same job as a board.
+1. Plug the phone into the remote, open the app and tap **Connect**.
+2. Put the phone and the DGX on the same network (Wi-Fi).
+3. In the app, open Settings › UGV / PC link:
+   - **Link address** shows the phone's address;
+   - **PC control** on lets the DGX fly (the app then stops sending its own flight commands);
+   - **Send video to PC** on sends the video (about 3.5 Mbit/s of Wi-Fi).
+4. On the DGX: `./run-gui.sh tcp://PHONE_IP:9000`.
+
+Unplug the remote before closing or updating the app: on some phones, a pending USB read crashes the phone.

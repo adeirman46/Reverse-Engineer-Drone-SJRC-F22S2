@@ -82,12 +82,46 @@ computer works). It shows the cockpit, streams the drone's video over **RTSP** w
 (`rtsp://DGX:8554/drone`) and telemetry over **MAVLink** for QGroundControl, through Ethernet to a
 Starlink router, and can run headless as a relay.
 
-The DGX Spark's USB ports are host-only, like the remote's, so a small **USB bridge** plays the phone:
-a Raspberry Pi in USB gadget mode ([`bridge/`](bridge/)) or the Android app itself.
+The DGX Spark's USB ports are host-only, like the remote's, so a small **USB bridge board** plays the
+phone: an ESP32-P4 or a Teensy 4.1 ([`bridge/`](bridge/)), one per drone, or the Android app itself.
+The [system guide (PDF)](docs/Pindad-UGV-UAV-system-guide.pdf) shows the wiring, the addresses and how
+to run each one.
 
 ```
- remote ──USB──► bridge (Pi or phone) ──Ethernet──► DGX Spark ──► Starlink ──► viewers / QGroundControl
+ remote ──USB──► bridge (ESP32-P4, Teensy 4.1 or phone) ──Ethernet──► DGX Spark ──► Starlink ──► viewers / QGroundControl
 ```
+
+```bash
+cd dgx-spark
+./run-gui.sh --esp32p4    # drone 1, ESP32-P4 bridge at 192.168.50.2
+./run-gui.sh --teensy     # drone 2, Teensy 4.1 bridge at 192.168.50.3
+```
+
+**Desktop icons.** Instead of typing these commands, double-click **Drone 1 · ESP32-P4** or **Drone 2 · Teensy**
+on the DGX's desktop (or find them in the app grid by searching "drone").
+- Install them once with `dgx-spark/install-launchers.sh`. Run it again after moving the repository;
+  `--remove` takes them away.
+- Each icon opens that drone's window. Its messages go to `~/.cache/pindad-gcs/esp32p4.log` or `teensy.log`.
+- If the window can't open, for example because it is already open, a desktop notification says why.
+
+The ground station runs on Linux: the DGX Spark or another Linux computer. There is no Windows `.exe`.
+
+## Raspberry Pi 5: the video only
+
+[`raspberry-pi5/drone_video.py`](raspberry-pi5/drone_video.py) is a single Python file, with no other part of
+the repository needed.
+- **What it does:** decodes one drone's video from its bridge board and shows it in a window, or hands each
+  frame to your own code as a numpy array (720×1280, BGR).
+- **What it sends:** only the video request, never flight commands.
+- **Setup:** the packages and the Pi's network address are listed at the top of the file.
+- **Status:** tested on the DGX with recorded flights; not yet run on a Pi.
+
+```bash
+python3 raspberry-pi5/drone_video.py teensy                          # drone 2, in a window
+python3 raspberry-pi5/drone_video.py esp32p4 --no-window --frames    # drone 1, frames to on_frame()
+```
+
+A bridge serves one connection at a time, so the Pi and the DGX window can't use the same drone at once.
 
 ## Repository
 
@@ -95,7 +129,9 @@ a Raspberry Pi in USB gadget mode ([`bridge/`](bridge/)) or the Android app itse
 | --- | --- |
 | [`android/`](android/) | Android Studio project of the app (Java core + web interface in `assets/ui`) |
 | [`dgx-spark/`](dgx-spark/) | ground station for the DGX Spark / Linux (Python, Qt, GStreamer RTSP, MAVLink) |
-| [`bridge/`](bridge/) | USB bridge for the remote (Raspberry Pi in USB gadget mode) |
+| [`bridge/`](bridge/) | USB bridge boards for the remote: ESP32-P4 and Teensy 4.1 firmware |
+| [`raspberry-pi5/`](raspberry-pi5/) | `drone_video.py`: decodes a drone's video from its bridge on a Raspberry Pi 5 (or any Linux computer) |
+| [`docs/Pindad-UGV-UAV-system-guide.pdf`](docs/Pindad-UGV-UAV-system-guide.pdf) | system guide: the phone, ESP32-P4 and Teensy links, wiring, addresses, running two drones |
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | the decoded protocol: USB frames, every message and bit, video, behaviour, test results |
 | [`tools/`](tools/) | Python tools: talk to the drone from a PC through the app, test features, analyse captures, build the APK without Android Studio |
 | [`releases/`](releases/) | ready-to-install APK |
