@@ -104,7 +104,11 @@ on the DGX's desktop (or find them in the app grid by searching "drone").
 - Each icon opens that drone's window. Its messages go to `~/.cache/pindad-gcs/esp32p4.log` or `teensy.log`.
 - If the window can't open, for example because it is already open, a desktop notification says why.
 
-The ground station runs on Linux: the DGX Spark or another Linux computer. There is no Windows `.exe`.
+**Windows.** The same window runs on a Windows PC with Python 3.12 and three packages:
+[`windows/README.md`](windows/README.md) has the installation steps.
+- Start a drone's window with `py -3.12 windows\pindad_windows.py --teensy` or `--esp32p4`.
+- `--shortcuts` makes the desktop shortcuts.
+- Not yet tried on a Windows PC.
 
 ## Raspberry Pi 5: the video only
 
@@ -130,6 +134,7 @@ A bridge serves one connection at a time, so the Pi and the DGX window can't use
 | [`android/`](android/) | Android Studio project of the app (Java core + web interface in `assets/ui`) |
 | [`dgx-spark/`](dgx-spark/) | ground station for the DGX Spark / Linux (Python, Qt, GStreamer RTSP, MAVLink) |
 | [`bridge/`](bridge/) | USB bridge boards for the remote: ESP32-P4 and Teensy 4.1 firmware |
+| [`windows/`](windows/) | the ground station on Windows: `pindad_windows.py` and how to install it |
 | [`raspberry-pi5/`](raspberry-pi5/) | `drone_video.py`: decodes a drone's video from its bridge on a Raspberry Pi 5 (or any Linux computer) |
 | [`docs/Pindad-UGV-UAV-system-guide.pdf`](docs/Pindad-UGV-UAV-system-guide.pdf) | system guide: the phone, ESP32-P4 and Teensy links, wiring, addresses, running two drones |
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | the decoded protocol: USB frames, every message and bit, video, behaviour, test results |

@@ -5,12 +5,19 @@ counter LE16 @10, payload length LE32 @16, height LE16 @24, width LE16 @26, time
 then Annex-B NAL units. H.264 or H.265 is detected from the parameter sets of the first keyframe.
 Nothing is re-encoded for RTSP or recording: the drone's stream is passed through.
 
-GStreamer (PyGObject) is optional: without it the RTSP server, preview and recording are off.
+Two ways to decode, picked at start:
+- GStreamer (PyGObject), as on Linux and the DGX Spark: preview, recording and the RTSP server.
+- PyAV (FFmpeg) and Pillow where GStreamer is hard to install, as on Windows (pip install av pillow): preview and
+  recording, no RTSP server.
+PINDAD_VIDEO=gst or PINDAD_VIDEO=av picks one by hand. With neither, there is no video on this computer.
 """
+import collections
+import io
 import os
 import struct
 import threading
 import time
+from fractions import Fraction
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HEADER = 44
@@ -31,6 +38,26 @@ try:
     HAVE_RTSP = HAVE_GST
 except (NameError, ImportError, ValueError):
     HAVE_RTSP = False
+
+try:
+    import av
+    import av.error
+    from PIL import Image  # noqa: F401 (PyAV's frame.to_image() needs it)
+    HAVE_AV = True
+except ImportError:
+    HAVE_AV = False
+
+
+def _pick_backend():
+    want = os.environ.get("PINDAD_VIDEO", "").lower()
+    for b in ([want] if want in ("gst", "av") else ["gst", "av"]):
+        if b == "gst" and HAVE_GST or b == "av" and HAVE_AV:
+            return b
+    return ""
+
+
+BACKEND = _pick_backend()  # "gst", "av" or "" (no video)
+AV_FORMAT = {"h265": "hevc", "h264": "h264"}  # FFmpeg's name of the decoder and of the raw-stream reader
 
 
 def nal_units(d):
@@ -227,6 +254,11 @@ class Preview:
         self.jpeg = None
         self.failed = False
         self.cond = threading.Condition()
+        if BACKEND == "av":
+            self._queue = collections.deque()
+            self._qcond = threading.Condition()
+            self._need_key = False
+            threading.Thread(target=self._av_run, name="av-decoder", daemon=True).start()
         hub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -311,6 +343,9 @@ class Preview:
     def push(self, f, codec):
         if self.failed:
             return
+        if BACKEND == "av":
+            self._av_push(f, codec)
+            return
         if codec != self.codec:
             if not f.key:
                 return
@@ -318,6 +353,51 @@ class Preview:
             if self.failed:
                 return
         self.src.emit("push-buffer", _buffer(f.data))
+
+    # ---------- PyAV (FFmpeg): decoded in its own thread, so the link never waits for it ----------
+    def _av_push(self, f, codec):
+        with self._qcond:
+            if len(self._queue) > 60:  # 2 s behind: drop the backlog and start again at a keyframe
+                self._queue.clear()
+                self._need_key = True
+            if self._need_key:
+                if not f.key:
+                    return
+                self._need_key = False
+            self._queue.append((f, codec))
+            self._qcond.notify()
+
+    def _av_run(self):
+        ctx = ctx_codec = None
+        errors = 0
+        while True:
+            with self._qcond:
+                self._qcond.wait_for(lambda: self._queue)
+                f, codec = self._queue.popleft()
+                behind = len(self._queue)
+            if codec != ctx_codec:
+                if not f.key:
+                    continue
+                ctx = av.CodecContext.create(AV_FORMAT[codec], "r")
+                ctx_codec = codec
+                self.log(f"Video decoder: PyAV {av.__version__} (FFmpeg {ctx.name})")
+            try:
+                for frame in ctx.decode(av.Packet(f.data)):
+                    if behind > 2:
+                        continue  # catching up: decode (later frames need it), but skip the picture
+                    size = {} if frame.width == self.width else {
+                        "width": self.width, "height": round(frame.height * self.width / frame.width)}
+                    buf = io.BytesIO()
+                    frame.to_image(**size).save(buf, "JPEG", quality=82)
+                    with self.cond:
+                        self.jpeg = buf.getvalue()
+                        self.cond.notify_all()
+                errors = 0
+            except av.error.FFmpegError as e:  # a damaged frame: start again at the next keyframe
+                errors += 1
+                ctx_codec = None
+                if errors == 1 or errors % 100 == 0:
+                    self.log(f"Video decoding error: {e}")
 
 
 class Media:
@@ -330,6 +410,7 @@ class Media:
         self.rec_src = None
         self.waiting_key = False
         self.rec_path = ""
+        self.rec_lock = threading.Lock()  # PyAV: the link thread writes, the flight thread stops
 
     def save_photo(self):
         j = self.preview.jpeg if self.preview else None
@@ -343,13 +424,17 @@ class Media:
         return ""
 
     def start_recording(self):
-        if not HAVE_GST or self.rec:
+        if not BACKEND or self.rec:
             return
         self.waiting_key = True
         self.rec = "pending"
 
     def push(self, f, codec):
         if self.rec is None:
+            return
+        if BACKEND == "av":
+            with self.rec_lock:
+                self._av_push(f, codec)
             return
         if self.rec == "pending":
             if not f.key:
@@ -369,7 +454,54 @@ class Media:
             self.log(f"Recording to {self.rec_path}")
         self.rec_src.emit("push-buffer", _buffer(f.data))
 
+    def _av_push(self, f, codec):
+        """The drone's frames into an MP4 as they are (no re-encoding), timed by their arrival."""
+        if self.rec is None:
+            return
+        if self.rec == "pending":
+            if not f.key:
+                return
+            os.makedirs(os.path.join(self.folder, "Videos"), exist_ok=True)
+            self.rec_path = os.path.join(self.folder, "Videos", time.strftime("UGVUAV_%Y%m%d_%H%M%S.mp4"))
+            try:
+                # The stream settings (size, parameter sets) come from reading the first keyframe.
+                with av.open(io.BytesIO(f.data), format=AV_FORMAT[codec]) as first:
+                    out = av.open(self.rec_path, "w")
+                    st = out.add_stream_from_template(first.streams.video[0])
+                # PyAV prepares an encoder for the stream; it never encodes anything here.
+                st.codec_context.options = {"x265-params": "log-level=none"} if codec == "h265" else {}
+                st.codec_context.thread_count = 1
+            except (av.error.FFmpegError, IndexError, OSError) as e:
+                self.rec = None
+                self.log(f"Cannot record: {e}")
+                return
+            self.rec = {"out": out, "st": st, "t0": time.monotonic(), "last": -1}
+            self.log(f"Recording to {self.rec_path}")
+        r = self.rec
+        pts = max(round((time.monotonic() - r["t0"]) * 90000), r["last"] + 1)
+        r["last"] = pts
+        pkt = av.Packet(f.data)
+        pkt.stream, pkt.time_base, pkt.pts, pkt.dts, pkt.is_keyframe = r["st"], Fraction(1, 90000), pts, pts, f.key
+        try:
+            r["out"].mux(pkt)
+        except av.error.FFmpegError as e:
+            self.log(f"Recording stopped: {e}")
+            self._av_close()
+
+    def _av_close(self):
+        rec, self.rec = self.rec, None
+        if isinstance(rec, dict):
+            try:
+                rec["out"].close()
+                self._saved(self.rec_path, "video/mp4")
+            except av.error.FFmpegError as e:
+                self.log(f"Could not finish the recording: {e}")
+
     def stop_recording(self):
+        if BACKEND == "av":
+            with self.rec_lock:
+                self._av_close()
+            return
         rec, self.rec = self.rec, None
         if rec is None or rec == "pending":
             return

@@ -47,6 +47,9 @@ On the DGX Spark, `run-gui.sh` starts the window with the libraries installed th
 ./install-launchers.sh               # once: desktop icons "Drone 1 · ESP32-P4" and "Drone 2 · Teensy"
 ```
 
+On Windows, the same window starts with `../windows/pindad_windows.py`; installation is in
+[`../windows/README.md`](../windows/README.md). Video there goes through PyAV (FFmpeg) instead of GStreamer.
+
 With Python directly, from this folder (`dgx-spark`):
 
 ```bash
@@ -117,7 +120,7 @@ journalctl -u pindad-gcs -f
 | `pindad_gcs/app.py` | entry point and options |
 | `pindad_gcs/link.py` | frame parser, backends (tcp with auto-discovery, gadget, replay) |
 | `pindad_gcs/protocol.py`, `telemetry.py`, `flight.py`, `battery.py` | ports of the Android app's `Protocol`, `Telemetry`, `Flight`, `BatteryEstimator` |
-| `pindad_gcs/video.py` | frame assembly, RTSP server, preview, photo and MP4 recording (GStreamer) |
+| `pindad_gcs/video.py` | frame assembly, RTSP server, preview, photo and MP4 recording (GStreamer; PyAV on Windows, or with `PINDAD_VIDEO=av`) |
 | `pindad_gcs/mavlink_bridge.py` | MAVLink telemetry and commands (pymavlink) |
 | `pindad_gcs/ui.py`, `qt_shim.js` | Qt window running the shared interface from `android/app/src/main/assets/ui` |
 | `pindad_gcs/bridge.py`, `gadget.py` | the older Python bridge, for a Linux board with a USB device port; the ESP32-P4 and Teensy firmware (`../bridge`) replace it |

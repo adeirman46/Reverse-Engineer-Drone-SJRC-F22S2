@@ -4,8 +4,10 @@ Works with PySide6 (pip) or PyQt5 (Ubuntu / DGX OS: apt install python3-pyqt5.qt
 """
 import json
 import os
+import platform
 import socket
 import subprocess
+import sys
 import time
 
 try:
@@ -29,11 +31,16 @@ from . import __version__
 
 
 def local_addresses():
+    if sys.platform.startswith("linux"):
+        try:
+            out = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2).stdout.split()
+            return [a for a in out if ":" not in a]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
-        out = subprocess.run(["hostname", "-I"], capture_output=True, text=True, timeout=2).stdout.split()
-        return [a for a in out if ":" not in a]
-    except (OSError, subprocess.TimeoutExpired):
-        return [socket.gethostbyname(socket.gethostname())]
+        return [a for a in socket.gethostbyname_ex(socket.gethostname())[2] if not a.startswith("127.")]
+    except OSError:
+        return []
 
 
 class Bridge(QObject):
@@ -135,7 +142,8 @@ class Bridge(QObject):
                  if self.ctx["rtsp"] else "RTSP off")
         return json.dumps({"video": int(link.video_enabled), "fill": 0, "pcControl": 0 if link.flight.enabled else 1,
                            "pcVideo": 0, "sticks": int(link.flight.sticks_enabled), "stickPriority": 0, "port": 0,
-                           "addresses": f"{addr}  ·  {where}", "version": f"{__version__} (Linux ground station, {QT})"})
+                           "addresses": f"{addr}  ·  {where}",
+                           "version": f"{__version__} ({platform.system()} ground station, {QT})"})
 
     @Slot(str, str)
     def set(self, key, value):
@@ -158,7 +166,10 @@ class Bridge(QObject):
         if not path:
             return "Nothing saved yet."
         try:
-            subprocess.Popen(["xdg-open", path])
+            if sys.platform == "win32":
+                os.startfile(path)  # the program Windows uses for photos and videos
+            else:
+                subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", path])
             return ""
         except OSError as e:
             return f"Could not open it: {e}"

@@ -17,7 +17,7 @@ import time
 
 from . import __version__
 from .link import Link, make_backend
-from .video import HAVE_GST, HAVE_RTSP, Media, Preview, RtspServer, VideoHub
+from .video import BACKEND, HAVE_RTSP, Media, Preview, RtspServer, VideoHub
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_UI = os.path.join(ROOT, "android", "app", "src", "main", "assets", "ui")
@@ -80,23 +80,26 @@ def main(argv=None):
 
     log = Log()
     log(f"Pindad UGV - UAV ground station {__version__}")
-    if not HAVE_GST:
-        log("GStreamer (python3-gi) not found: no video, RTSP or recording.")
+    if not BACKEND:
+        log("No video decoder: no video or recording on this computer. Install GStreamer (Linux: python3-gi) "
+            "or PyAV and Pillow (pip install av pillow).")
     hub = VideoHub(log)
     preview = None
-    if HAVE_GST and not args.headless:
+    if BACKEND and not args.headless:
         preview = Preview(args.preview_port, log)
         hub.add(preview)
     media = Media(args.media_dir, log, preview)
-    if HAVE_GST:
+    if BACKEND:
         hub.add(media)
     rtsp = None
     if not args.no_rtsp:
         if HAVE_RTSP:
             rtsp = RtspServer(args.rtsp_port, args.rtsp_path, log)
             hub.add(rtsp)
-        else:
+        elif sys.platform.startswith("linux"):
             log("RTSP server not available (install gir1.2-gst-rtsp-server-1.0).")
+        else:
+            log("RTSP server not available on this computer (it needs GStreamer).")
     link = Link(make_backend(args.link), log, hub, media)
     if args.limits:
         try:

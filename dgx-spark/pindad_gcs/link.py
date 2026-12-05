@@ -144,6 +144,8 @@ def tcp_connect(host, port, timeout=5):
         return socket.create_connection((host, port), timeout=2)
     except OSError as e:
         error = e
+    if not hasattr(socket, "SO_BINDTODEVICE"):  # Windows, macOS: no binding to an interface
+        raise error
     for name in _interfaces():
         s = socket.socket()
         try:
@@ -157,26 +159,42 @@ def tcp_connect(host, port, timeout=5):
     raise error
 
 
-def find_bridge(port=9000):
-    """Scan this computer's local networks (every interface) for a bridge on TCP `port`."""
+def _local_networks():
+    """(this computer's IPv4 address with its network, interface name or None) for every network it is on."""
     import ipaddress
     import subprocess
-    from concurrent.futures import ThreadPoolExecutor
-    out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"], capture_output=True, text=True).stdout
-    jobs = []
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                             capture_output=True, text=True).stdout
+    except OSError:  # no `ip` command (Windows, macOS): every address of this computer, taken as a /24
+        try:
+            addrs = socket.gethostbyname_ex(socket.gethostname())[2]
+        except OSError:
+            addrs = []
+        return [(ipaddress.ip_interface(f"{a}/24"), None) for a in addrs
+                if not a.startswith(("127.", "169.254."))]
+    nets = []
     for line in out.splitlines():
         parts = line.split()
-        if "inet" not in parts or parts[1].startswith(("docker", "br-", "veth")):
-            continue
-        iface = ipaddress.ip_interface(parts[parts.index("inet") + 1])
+        if "inet" in parts and not parts[1].startswith(("docker", "br-", "veth")):
+            nets.append((ipaddress.ip_interface(parts[parts.index("inet") + 1]), parts[1]))
+    return nets
+
+
+def find_bridge(port=9000):
+    """Scan this computer's local networks (every interface) for a bridge on TCP `port`."""
+    from concurrent.futures import ThreadPoolExecutor
+    jobs = []
+    for iface, name in _local_networks():
         if iface.network.prefixlen >= 22:
-            jobs += [(h, parts[1]) for h in iface.network.hosts() if h != iface.ip]
+            jobs += [(h, name) for h in iface.network.hosts() if h != iface.ip]
 
     def probe(job):
         s = socket.socket()
         s.settimeout(1.5)
         try:
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, job[1].encode())
+            if job[1] and hasattr(socket, "SO_BINDTODEVICE"):
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, job[1].encode())
             return s.connect_ex((str(job[0]), port)) == 0
         except OSError:
             return False
@@ -223,7 +241,10 @@ class TcpBackend:
                 s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 for opt, val in (("TCP_KEEPIDLE", 4), ("TCP_KEEPINTVL", 2), ("TCP_KEEPCNT", 3)):
                     if hasattr(socket, opt):
-                        s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), val)
+                        try:
+                            s.setsockopt(socket.IPPROTO_TCP, getattr(socket, opt), val)
+                        except OSError:
+                            pass  # older Windows lacks some of these: the defaults then apply
                 s.settimeout(3)
                 self.sock = s
                 got_data = False
