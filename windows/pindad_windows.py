@@ -3,6 +3,7 @@ flight controls) for a drone behind the ESP32-P4 or Teensy 4.1 bridge board, or 
 
     py -3.12 pindad_windows.py --teensy        drone 2: the Teensy 4.1 bridge (192.168.50.3)
     py -3.12 pindad_windows.py --esp32p4       drone 1: the ESP32-P4 bridge (192.168.50.2)
+    py -3.12 pindad_windows.py --swarm         both drones together in one window (ESP32-P4 bridges .2 and .4)
     py -3.12 pindad_windows.py --link tcp://192.168.1.23:9000     the phone app, or a bridge at another address
     py -3.12 pindad_windows.py --shortcuts     once: desktop shortcuts "Drone 1 · ESP32-P4" and "Drone 2 · Teensy"
     py -3.12 pindad_windows.py --teensy --fullscreen               anything else goes to the ground station
@@ -21,9 +22,12 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 BRIDGES = {"--esp32p4": ("esp32p4", "tcp://192.168.50.2:9000", "Drone 1 · ESP32-P4", "drone1-esp32p4.ico"),
            "--teensy": ("teensy", "tcp://192.168.50.3:9000", "Drone 2 · Teensy", "drone2-teensy.ico")}
+# --swarm: both drones in one window (Drone 1 / Drone 2 switch and the Swarm view), the two ESP32-P4 boards
+SWARM_LINKS = ["tcp://192.168.50.2:9000", "tcp://192.168.50.4:9000"]
+SWARM_SHORTCUT = ("--swarm", "Drone swarm · 1 + 2", "drone1-esp32p4.ico")
 PACKAGES = {"PySide6": "PySide6==6.8.1", "av": "av==14.2.0", "PIL": "pillow==11.1.0"}
 CONSOLE = sys.stderr is not None  # pythonw.exe (desktop shortcuts) has no console
-USAGE = ("Start it with --teensy (drone 2) or --esp32p4 (drone 1), for example:\n\n"
+USAGE = ("Start it with --teensy (drone 2), --esp32p4 (drone 1) or --swarm (both together), for example:\n\n"
          "    py -3.12 pindad_windows.py --teensy\n\n"
          "or make the desktop shortcuts once:\n\n"
          "    py -3.12 pindad_windows.py --shortcuts")
@@ -99,7 +103,8 @@ def shortcut_script(pythonw, script):
     """PowerShell that makes the two desktop shortcuts (Windows' own shortcut maker, no extra package)."""
     lines = ["$ErrorActionPreference = 'Stop'", "$sh = New-Object -ComObject WScript.Shell",
              "$desk = [Environment]::GetFolderPath('Desktop')"]
-    for flag, (_name, _link, title, icon) in BRIDGES.items():
+    entries = [(flag, title, icon) for flag, (_name, _link, title, icon) in BRIDGES.items()] + [SWARM_SHORTCUT]
+    for flag, title, icon in entries:
         arguments = '"' + str(script) + '" ' + flag
         lines += ["$l = $sh.CreateShortcut((Join-Path $desk " + ps_quote(title + ".lnk") + "))",
                   "$l.TargetPath = " + ps_quote(pythonw),
@@ -125,13 +130,41 @@ def make_shortcuts():
     except (OSError, subprocess.CalledProcessError) as e:
         tell(f"Could not make the shortcuts: {e}")
         return 1
-    tell('Made the desktop shortcuts "Drone 1 · ESP32-P4" and "Drone 2 · Teensy".', error=False)
+    tell('Made the desktop shortcuts "Drone 1 · ESP32-P4", "Drone 2 · Teensy" and "Drone swarm · 1 + 2".', error=False)
     return 0
+
+
+def run_swarm(rest):
+    """Both drones in one window: --swarm [LINK1 LINK2] (default the two ESP32-P4 boards)."""
+    links = [a for a in rest if "://" in a or a.startswith("sim")][:2] or SWARM_LINKS
+    rest = [a for a in rest if a not in links]
+    check_python_and_packages()
+    holders = [lock(link) for link in links]
+    if None in holders:
+        busy = links[holders.index(None)]
+        tell(f"A ground-station window for {busy} is already open on this computer. Close it first.")
+        return 1
+    log_path = None if CONSOLE else log_to_file("swarm")
+    sys.path.insert(0, str(REPO / "dgx-spark"))
+    from pindad_gcs.app import main as ground_station
+    from pindad_gcs.video import HAVE_RTSP
+    args = ["--swarm", *links, "--preview-port", str(free_port(8081))]
+    if not HAVE_RTSP and "--rtsp-port" not in rest:
+        args.append("--no-rtsp")
+    if log_path:
+        print(f"\n=== swarm: messages of this window (log file {log_path})", flush=True)
+    try:
+        return ground_station(args + rest)
+    finally:
+        for h in holders:
+            h.close()
 
 
 def main(argv):
     if "--shortcuts" in argv:
         return make_shortcuts()
+    if "--swarm" in argv:
+        return run_swarm([a for a in argv if a != "--swarm"])
     choice = next((a for a in argv if a in BRIDGES), None)
     rest = [a for a in argv if a not in BRIDGES]
     if choice:

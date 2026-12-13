@@ -174,6 +174,20 @@ def test_flight_logic():
         link.connected = False
 
 
+def test_compass_reasons():
+    """Compass flag 9C bit 73 with a normal field: ask for a calibration, do not say the place is disturbed."""
+    link = Link(_Backend(), lambda m: None, _Stub(), _Stub())
+    t = link.tel
+    t.last_8b = time.monotonic()  # fresh
+    t.d.update(sensors=0xEF, magInt=14, magCal=1, indoor=1, gpsFine=0)
+    r = " ".join(t.blockers())
+    assert "asks for a compass calibration" in r and "(its magnetic interference, 14, is normal here)" in r, r
+    assert "disturbed" not in r, r
+    t.d.update(magInt=212)
+    r = " ".join(t.blockers())
+    assert "Compass disturbed here (interference 212" in r and "asks for a compass calibration" not in r, r
+
+
 def test_mission_distance():
     """Waypoints: at most 16; measured from home; inside the drone's confirmed distance limit (else the one set
     here, else 1500 m) by 30 m."""

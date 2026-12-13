@@ -12,13 +12,23 @@ protocol so the drone can join other systems (UGVs, swarms, QGroundControl).
 
 ## Download
 
-**[⬇ Pindad-UGV-UAV-1.4.apk](releases/Pindad-UGV-UAV-1.4.apk)** (Android 8.0+, 177 KB)
+**[⬇ Pindad-UGV-UAV-1.5.apk](releases/Pindad-UGV-UAV-1.5.apk)** (Android 8.0+, 181 KB)
 
 1. Download the APK on the phone and open it (allow installing from your browser or file manager).
 2. Open **Pindad UGV - UAV** *first*, then plug the drone's remote into the phone, then tap **Connect**.
 3. If the official SJ F PRO app is installed, disable it (Settings › Apps) so it does not grab the remote.
 
 To update, unplug the remote first, then install the new APK over the old one.
+**From 1.4 to 1.5:** version 1.5 is signed with a new key, so Android refuses to install it over 1.4.
+Uninstall 1.4 first (Settings › Apps › Pindad UGV - UAV › Uninstall), then install 1.5. The app's own settings
+(stick mode, the saved mission plan) start fresh. Later versions install over 1.5 again.
+
+### What's new in 1.5
+
+- **Round joysticks.** The virtual sticks have a round base; the knob moves inside the circle as before.
+- **Two drones together** (ground station on the DGX Spark or a Linux PC, not the phone): one window flies both
+  drones, with a Drone 1 / Drone 2 switch and a Swarm view that moves them together.
+  See [Two drones together](#two-drones-together-swarm) below.
 
 ### What's new in 1.4
 
@@ -103,6 +113,29 @@ on the DGX's desktop (or find them in the app grid by searching "drone").
   `--remove` takes them away.
 - Each icon opens that drone's window. Its messages go to `~/.cache/pindad-gcs/esp32p4.log` or `teensy.log`.
 - If the window can't open, for example because it is already open, a desktop notification says why.
+
+## Two drones together (swarm)
+
+With two bridge boards (one per drone), one ground-station window flies both:
+
+```bash
+cd dgx-spark
+./run-gui.sh --swarm        # the two ESP32-P4 bridges, 192.168.50.2 (drone 1) and 192.168.50.4 (drone 2)
+./run-gui.sh --swarm sim    # two simulated drones: try it without hardware
+```
+
+- **Drone 1 | Drone 2** in the toolbar picks the drone that the cockpit shows and flies (video, sticks, buttons).
+- The **Swarm** view (next to Plan) shows both drones on the map. Its buttons act on both: take off, land,
+  return home and stop (the space bar also stops both).
+- **Move both together:** pick a distance and a direction, or type `up 10, left 15, right 30`
+  (also `naik 10, kiri 15, kanan 30`), then run. Both drones make each move at the same time, so they keep their
+  places relative to each other. Left and right are as seen from drone 1's camera, or from a compass heading.
+- **Form up** puts drone 2 at a set distance left, right, behind or ahead of drone 1.
+- **Safety:** live data lost, the pilot moving a drone's sticks, a drone returning home: both stop and hover.
+  There is no distance check between the drones: their GPS positions are a few metres off each, too rough for that
+  when the drones are close. Keep them apart yourself (Form up, or place them apart before take-off).
+- Up and down use the throttle stick; the other moves are one-waypoint missions started on both drones at once.
+  Tested with simulated drones only so far: keep the remotes in hand and try it high enough, with room around.
 
 **Windows.** The same window runs on a Windows PC with Python 3.12 and three packages:
 [`windows/README.md`](windows/README.md) has the installation steps.

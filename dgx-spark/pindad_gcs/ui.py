@@ -44,13 +44,24 @@ def local_addresses():
 
 
 class Bridge(QObject):
-    """Object "gcs" on the page's WebChannel; mirrors MainActivity.Api of the Android app."""
+    """Object "gcs" on the page's WebChannel; mirrors MainActivity.Api of the Android app.
+
+    With two drones (--swarm) the same window flies both: "set drone N" picks the drone that the cockpit shows and
+    commands (video, telemetry, sticks, buttons), the state carries "fleet" and "swarm" for the Swarm view, and
+    swarm(cmd, json) runs the swarm's commands (pindad_gcs.swarm.Swarm.command)."""
     stateChanged = Signal(str)
     toast = Signal(str, str)
+    video = Signal(str)  # the active drone's video address changed (another drone picked)
 
-    def __init__(self, ctx):
+    def __init__(self, ctx, fleet=None, swarm=None):
         super().__init__()
-        self.ctx = ctx
+        self.ctxs = fleet or [ctx]
+        self.active = 0
+        self.sw = swarm
+
+    @property
+    def ctx(self):
+        return self.ctxs[self.active]
 
     def state_json(self):
         c = self.ctx
@@ -75,7 +86,21 @@ class Bridge(QObject):
             "insets": {"l": 0, "t": 0, "r": 0, "b": 0},
             "logV": c["log"].version,
         }
+        if self.sw is not None:
+            s["fleet"] = {"active": self.active, "names": [x["name"] for x in self.ctxs]}
+            s["swarm"] = self.sw.state()
         return json.dumps(s)
+
+    @Slot(str, str, result=str)
+    def swarm(self, cmd, arg):
+        """The Swarm view's commands; arg is JSON (or empty)."""
+        if self.sw is None:
+            return "Two drones are needed: start the ground station with --swarm."
+        try:
+            value = json.loads(arg) if arg else None
+        except ValueError as e:
+            return f"Bad swarm data: {e}"
+        return self.sw.command(cmd, value) or ""
 
     @Slot(str, result=str)
     def command(self, name):
@@ -147,6 +172,17 @@ class Bridge(QObject):
 
     @Slot(str, str)
     def set(self, key, value):
+        if key == "drone":  # the cockpit shows and flies this drone
+            try:
+                i = int(value)
+            except ValueError:
+                return
+            if 0 <= i < len(self.ctxs) and i != self.active:
+                self.ctx["link"].flight.set_sticks(0, 0, 0, 0)  # never leave the other drone with a held stick
+                self.active = i
+                self.video.emit(self.videoUrl())
+                self.stateChanged.emit(self.state_json())
+            return
         on = value in ("1", "true")
         link = self.ctx["link"]
         if key == "video":
@@ -185,47 +221,85 @@ def _script(name, source):
     return s
 
 
-def run_ui(ctx):
-    args = ctx["args"]
-    app = QApplication.instance() or QApplication([])
+def _web_view(scripts):
+    """A web view whose page may read local files and the map tiles, with the WebChannel script (and `scripts`)."""
     view = QWebEngineView()
     page = view.page()
     page.setBackgroundColor(QColor("black"))
     st = page.settings()
     st.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, True)
     st.setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, True)
-
     f = QFile(":/qtwebchannel/qwebchannel.js")
     f.open(QIODevice.OpenModeFlag.ReadOnly)
     webchannel_js = bytes(f.readAll()).decode()
     f.close()
-    shim = open(os.path.join(os.path.dirname(__file__), "qt_shim.js"), encoding="utf-8").read()
     page.scripts().insert(_script("qwebchannel", webchannel_js))
-    page.scripts().insert(_script("android-shim", shim))
+    for name, source in scripts:
+        page.scripts().insert(_script(name, source))
+    return view
 
-    bridge = Bridge(ctx)
+
+def make_cockpit(ctx, title, fleet=None, swarm=None, query=""):
+    """The cockpit window (the Android app's interface), not shown yet; with fleet and swarm it flies both drones."""
+    shim = open(os.path.join(os.path.dirname(__file__), "qt_shim.js"), encoding="utf-8").read()
+    view = _web_view([("android-shim", shim)])
+    page = view.page()
+    bridge = Bridge(ctx, fleet, swarm)
     channel = QWebChannel(page)
     channel.registerObject("gcs", bridge)
     page.setWebChannel(channel)
-
     timer = QTimer()
     timer.timeout.connect(lambda: bridge.stateChanged.emit(bridge.state_json()))
     timer.start(100)
+    view.setWindowTitle(title)
+    url = QUrl.fromLocalFile(os.path.abspath(os.path.join(ctx["args"].ui_dir, "index.html")))
+    if query:
+        url.setQuery(query)
+    view.load(url)
+    ctx["view"] = view  # keep references alive
+    ctx["timer"] = timer
+    ctx["bridge"] = bridge
+    ctx["channel"] = channel
+    return view
 
-    index = os.path.join(args.ui_dir, "index.html")
+
+def link_label(spec):
+    return spec[6:].rsplit(":", 1)[0] if spec.startswith("tcp://") else spec
+
+
+def run_ui(ctx):
+    args = ctx["args"]
+    app = QApplication.instance() or QApplication([])
     # With one window per drone, the title says which bridge (drone) this one flies.
-    link = args.link[6:].rsplit(":", 1)[0] if args.link.startswith("tcp://") else args.link
-    view.setWindowTitle(f"Pindad UGV - UAV  ({link})")
-    view.load(QUrl.fromLocalFile(os.path.abspath(index)))
+    view = make_cockpit(ctx, f"Pindad UGV - UAV  ({link_label(args.link)})")
     view.resize(1280, 720)
     if args.fullscreen:
         view.showFullScreen()
     else:
         view.show()
-    ctx["view"] = view  # keep references alive
-    ctx["timer"] = timer
-    ctx["bridge"] = bridge
     if args.screenshot:  # for documentation/tests: grab the window after a few seconds and quit
+        def grab():
+            view.grab().save(args.screenshot)
+            app.quit()
+        QTimer.singleShot(int(args.screenshot_after * 1000), grab)
+    return app.exec() if hasattr(app, "exec") else app.exec_()
+
+
+def run_swarm_ui(ctxs, swarm):
+    """One cockpit window for both drones: a Drone 1 / Drone 2 switch in the toolbar and the Swarm view."""
+    args = ctxs[0]["args"]
+    app = QApplication.instance() or QApplication([])
+    names = " + ".join(f"{c['name']} {link_label(c['spec'])}" for c in ctxs)
+    view = make_cockpit(ctxs[0], f"Pindad UGV - UAV  ·  Swarm: {names}", fleet=ctxs, swarm=swarm,
+                        query="" if args.start_view == "fly" else "view=swarm")
+    view.resize(1360, 800)
+    if args.fullscreen:
+        view.showFullScreen()
+    else:
+        view.show()
+    if args.ui_js:  # tests: drive the window from JavaScript
+        QTimer.singleShot(3000, lambda: view.page().runJavaScript(args.ui_js))
+    if args.screenshot:  # documentation/tests: grab the window after a few seconds and quit
         def grab():
             view.grab().save(args.screenshot)
             app.quit()

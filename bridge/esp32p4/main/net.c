@@ -1,7 +1,8 @@
 /*
  * Network side of the bridge: the board's 100 Mbit/s Ethernet port (IP101GRI PHY).
  * Address: from a router (DHCP) when there is one; with no answer within 6 s (cable straight into the DGX
- * Spark) the fixed address 192.168.50.2/24, for a DGX port set to 192.168.50.1/24.
+ * Spark, or a switch without a router) the fixed address CONFIG_BRIDGE_FIXED_IP/24, for a ground-station port set
+ * to 192.168.50.1/24: 192.168.50.2 on drone 1's board, 192.168.50.4 on the second ESP32-P4 (sdkconfig.board2).
  * The ESP-IDF defaults for the ESP32-P4 match the Waveshare board: MDC GPIO31, MDIO GPIO52, RMII clock from the
  * PHY into GPIO50, TX_EN 49, TXD0/1 34/35, CRS_DV 28, RXD0/1 29/30. PHY address 1, reset on GPIO51.
  * Wi-Fi is not used: it is 2.4 GHz, like the remote's radio to the drone.
@@ -14,6 +15,7 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
+#include "sdkconfig.h"
 
 #include "bridge.h"
 
@@ -21,7 +23,7 @@ static const char *TAG = "eth";
 
 #define PHY_ADDR      1
 #define PHY_RESET_PIN 51
-#define FIXED_IP      "192.168.50.2"
+#define FIXED_IP      CONFIG_BRIDGE_FIXED_IP
 #define FIXED_MASK    "255.255.255.0"
 #define DHCP_WAIT_US  (6 * 1000 * 1000)
 
@@ -34,7 +36,7 @@ static void use_fixed_address(void *arg)
     if (s_has_ip) {
         return;
     }
-    ESP_LOGI(TAG, "No router answered: using the fixed address " FIXED_IP " (DGX port at 192.168.50.1).");
+    ESP_LOGI(TAG, "No router answered: using the fixed address " FIXED_IP " (ground station at 192.168.50.1).");
     esp_netif_dhcpc_stop(s_netif);
     esp_netif_ip_info_t ip = {0};
     esp_netif_str_to_ip4(FIXED_IP, &ip.ip);
@@ -70,7 +72,7 @@ void net_start(void)
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     esp_netif_config_t netif_cfg = ESP_NETIF_DEFAULT_ETH();
     s_netif = esp_netif_new(&netif_cfg);
-    esp_netif_set_hostname(s_netif, "pindad-bridge");
+    esp_netif_set_hostname(s_netif, CONFIG_BRIDGE_HOSTNAME);
     const esp_timer_create_args_t timer_args = {.callback = use_fixed_address, .name = "fixed-ip"};
     ESP_ERROR_CHECK(esp_timer_create(&timer_args, &s_fixed_timer));
 

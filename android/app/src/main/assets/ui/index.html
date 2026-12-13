@@ -55,6 +55,14 @@
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19z"/><path d="M12 10v4.5M12 17.2v.1"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/></symbol>
   <symbol id="i-arrow" viewBox="0 0 40 40"><path d="M20 3.5 32.5 34 20 26.8 7.5 34z" fill="#2ee6a6" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-arrow2" viewBox="0 0 40 40"><path d="M20 3.5 32.5 34 20 26.8 7.5 34z" fill="#4da3ff" stroke="#fff" stroke-width="2.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-swarm" viewBox="0 0 24 24"><circle cx="6" cy="8" r="2.2"/><circle cx="12" cy="8" r="2.2"/><path d="M8 8h2"/><circle cx="12" cy="17" r="2.2"/><circle cx="18" cy="17" r="2.2"/><path d="M14 17h2"/><path d="M15.5 4.5 19 8l-3.5 3.5" opacity=".7"/></symbol>
+  <symbol id="i-a-up" viewBox="0 0 24 24"><path d="M12 19.5v-15M6 10.5l6-6 6 6"/></symbol>
+  <symbol id="i-a-down" viewBox="0 0 24 24"><path d="M12 4.5v15M6 13.5l6 6 6-6"/></symbol>
+  <symbol id="i-a-left" viewBox="0 0 24 24"><path d="M19.5 12h-15M10.5 6l-6 6 6 6"/></symbol>
+  <symbol id="i-a-right" viewBox="0 0 24 24"><path d="M4.5 12h15M13.5 6l6 6-6 6"/></symbol>
+  <symbol id="i-form" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2.5"/><circle cx="18.5" cy="12" r="2.5"/><path d="M8.5 12h7M13 9.5l2.5 2.5-2.5 2.5"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
 </svg>
 
 <div id="app" class="view-fly main-video sticks-on">
@@ -66,6 +74,7 @@
   <header id="toolbar">
     <div class="brand glass"><svg><use href="#i-logo"/></svg><div><b>PINDAD</b><span>UGV · UAV</span></div></div>
     <button class="pill glass" id="pill-state" title="Flight mode"><i class="dot" id="state-dot"></i><span id="state-text">Starting…</span><svg class="i sm chev"><use href="#i-down"/></svg></button>
+    <div class="fleet glass" id="fleet" hidden title="The drone this cockpit shows and flies"></div>
     <div class="spacer"></div>
     <div class="stats glass">
       <div class="stat" id="st-gps"><svg class="i sm"><use href="#i-gps"/></svg><b class="num" id="v-gps">--</b></div>
@@ -73,6 +82,7 @@
       <div class="stat" id="st-rc"><svg class="i sm"><use href="#i-remote"/></svg><b class="num" id="v-rc">--%</b></div>
       <div class="stat" id="st-time"><svg class="i sm"><use href="#i-clock"/></svg><b class="num" id="v-time">00:00</b></div>
     </div>
+    <button class="tb-btn glass" id="btn-swarm" title="Fly both drones together" hidden><svg class="i sm"><use href="#i-swarm"/></svg><span>Swarm</span></button>
     <button class="tb-btn glass" id="btn-plan" title="Mission planner"><svg class="i sm"><use href="#i-route"/></svg><span>Plan</span></button>
     <button class="tb-btn glass" id="btn-sticks" title="Virtual sticks"><svg class="i"><use href="#i-sticks"/></svg></button>
     <button class="tb-btn glass" id="btn-settings" title="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
@@ -178,6 +188,49 @@
     <button class="btn primary wide" id="p-fly"><svg class="i sm"><use href="#i-flag"/></svg>Upload &amp; fly mission</button>
   </section>
   <div id="flymission" class="mstatus"><span id="fm-msg"></span></div>
+
+  <!-- swarm view: both drones together (ground station with two drones, --swarm) -->
+  <nav id="swarmtools">
+    <button class="act primary" id="sw-takeoff"><div class="c"><svg class="i"><use href="#i-takeoff"/></svg></div><span>Take off both</span></button>
+    <button class="act land" id="sw-land"><div class="c"><svg class="i"><use href="#i-land"/></svg></div><span>Land both</span></button>
+    <button class="act" id="sw-rth"><div class="c"><svg class="i"><use href="#i-home"/></svg></div><span>Home both</span></button>
+    <button class="act stop" id="sw-stop" title="Space bar"><div class="c"><svg class="i"><use href="#i-stop"/></svg></div><span>Stop both</span></button>
+  </nav>
+  <div class="tools" id="swmaptools">
+    <button class="glass active" id="swt-fit" title="Keep both drones in view"><svg class="i"><use href="#i-fit"/></svg></button>
+    <button class="glass" id="swt-layer" title="Satellite / streets"><svg class="i"><use href="#i-layers"/></svg></button>
+  </div>
+  <section id="swarm">
+    <div class="ph"><h3>SWARM</h3><span id="sw-conn">--</span></div>
+    <div id="sw-drones"></div>
+    <div class="swsec">FORMATION</div>
+    <div class="swrow"><span>Directions from</span><div class="seg" id="sw-hmode"><button data-v="drone1" title="Left and right as seen from drone 1's camera">Drone 1</button><button data-v="compass" title="A fixed compass heading">Compass</button></div></div>
+    <div class="swrow" id="sw-hrow" hidden><span>Forward is</span><div class="numstep" id="sw-heading"><button data-d="-15">−</button><input type="number" inputmode="numeric" min="0" max="359"><u>°</u><button data-d="15">+</button></div></div>
+    <div class="stepper" id="sw-speed" title="Speed of the forward, back, left and right moves"><label>SPEED</label><div><button data-d="-1">−</button><b class="num">3</b><u>m/s</u><button data-d="1">+</button></div></div>
+    <div class="swform">
+      <div class="stepper" id="sw-spacing"><label>FORM UP: DRONE 2 AT</label><div><button data-d="-1">−</button><b class="num">10</b><u>m</u><button data-d="1">+</button></div></div>
+      <div class="seg" id="sw-side"><button data-v="left">Left</button><button data-v="right">Right</button><button data-v="behind">Behind</button><button data-v="ahead">Ahead</button></div>
+      <button class="btn wide" id="sw-form"><svg class="i sm"><use href="#i-form"/></svg>Form up</button>
+    </div>
+    <div class="swsec">MOVE BOTH TOGETHER</div>
+    <div class="swpad">
+      <div class="stepper" id="sw-dist"><label>DISTANCE</label><div><button data-d="-1">−</button><b class="num">5</b><u>m</u><button data-d="1">+</button></div></div>
+      <div class="dirs">
+        <button data-dir="forward" class="d-f" title="Forward"><svg class="i"><use href="#i-a-up"/></svg><span>Fwd</span></button>
+        <button data-dir="left" class="d-l" title="Left"><svg class="i"><use href="#i-a-left"/></svg><span>Left</span></button>
+        <button data-dir="right" class="d-r" title="Right"><svg class="i"><use href="#i-a-right"/></svg><span>Right</span></button>
+        <button data-dir="back" class="d-b" title="Back"><svg class="i"><use href="#i-a-down"/></svg><span>Back</span></button>
+        <button data-dir="up" class="d-u alt" title="Climb"><svg class="i"><use href="#i-takeoff"/></svg><span>Up</span></button>
+        <button data-dir="down" class="d-d alt" title="Descend"><svg class="i"><use href="#i-land"/></svg><span>Down</span></button>
+      </div>
+    </div>
+    <div class="swtext"><input id="sw-text" type="text" placeholder="or type: up 10, left 15, right 30" autocomplete="off" spellcheck="false" enterkeyhint="done"><button class="btn" id="sw-add">Add</button></div>
+    <div id="swlist"></div>
+    <div class="psum" id="sw-sum"></div>
+    <div class="swprob" id="sw-prob"></div>
+    <div class="mstatus" id="sw-status"><span id="sw-msg"></span></div>
+    <div class="swbtns"><button class="btn" id="sw-clear" title="Remove all moves"><svg class="i sm"><use href="#i-trash"/></svg></button><button class="btn primary" id="sw-run"><svg class="i sm"><use href="#i-play"/></svg>Run with both drones</button></div>
+  </section>
 
   <div id="toasts"></div>
 

@@ -4,6 +4,11 @@
 #   ./run-gui.sh                           the ESP32-P4 bridge on a direct cable (tcp://192.168.50.2:9000)
 #   ./run-gui.sh --esp32p4                 the same: drone 1, the ESP32-P4 bridge (192.168.50.2)
 #   ./run-gui.sh --teensy                  drone 2, the Teensy 4.1 bridge (192.168.50.3), in a second window
+#   ./run-gui.sh --esp32p4-2               drone 2 on the second ESP32-P4 board (192.168.50.4)
+#   ./run-gui.sh --swarm                   both drones together: the swarm window and a cockpit per drone, through
+#                                          the two ESP32-P4 boards (192.168.50.2 and 192.168.50.4)
+#   ./run-gui.sh --swarm tcp://A tcp://B   the swarm with two other links (e.g. --swarm tcp://192.168.50.2 tcp://192.168.50.3)
+#   ./run-gui.sh --swarm sim               the swarm with two simulated drones (no hardware: to try it out)
 #   ./run-gui.sh tcp://auto                search the local networks for a bridge (ESP32-P4, Teensy, phone app)
 #   ./run-gui.sh tcp://192.168.8.20:9000   a bridge at a known address
 #   ./run-gui.sh replay:capture.bin        play a recorded capture (no drone needed)
@@ -36,20 +41,51 @@ if [ -z "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; then
     [ "$DISPLAY" != ":" ] || { echo "No desktop display found: run this on the DGX's desktop." >&2; exit 1; }
 fi
 
+# One window per bridge, that is per drone. A second window on the same bridge gets nothing: the ESP32-P4 and Teensy
+# bridges refuse a second ground station, and on others the two would keep taking the link from each other.
+in_use() {
+    local link=$1 pid
+    [[ "$link" == sim* ]] && return 1
+    if pid="$(pgrep -f -- "[p]indad_gcs .*$link( |$)" | head -n 1)" && [ -n "$pid" ]; then
+        echo "A ground station for $link is already running (process $pid). Close its window first, or: kill $pid" >&2
+        return 0
+    fi
+    return 1
+}
+check_qt() {
+    if ! "$py" -c "import PySide6.QtWebEngineWidgets" 2>/dev/null && ! "$py" -c "import PyQt5.QtWebEngineWidgets" 2>/dev/null; then
+        echo "Qt WebEngine does not load with $py. Install PySide6 (pip) or python3-pyqt5.qtwebengine (apt)," >&2
+        echo "or point PINDAD_PYTHON at a Python that has it. See dgx-spark/README.md." >&2
+        exit 1
+    fi
+}
+
+if [ "${1:-}" = "--swarm" ]; then
+    shift
+    links=()
+    while [ $# -gt 0 ] && [[ "$1" != -* ]]; do
+        case "$1" in tcp://*:*|sim*) links+=("$1") ;; tcp://*) links+=("$1:9000") ;; *) links+=("$1") ;; esac
+        shift
+    done
+    [ "${#links[@]}" -gt 0 ] || links=(tcp://192.168.50.2:9000 tcp://192.168.50.4:9000)
+    for l in "${links[@]}"; do
+        if in_use "$l"; then exit 1; fi
+    done
+    check_qt
+    cd "$here"
+    echo "Swarm ground station: ${links[*]}, Python $py"
+    exec "$py" -m pindad_gcs --swarm "${links[@]}" "$@"
+fi
+
 link="tcp://192.168.50.2:9000"
 case "${1:-}" in
-    --esp32p4) link="tcp://192.168.50.2:9000"; shift ;;
-    --teensy)  link="tcp://192.168.50.3:9000"; shift ;;
+    --esp32p4)   link="tcp://192.168.50.2:9000"; shift ;;
+    --esp32p4-2) link="tcp://192.168.50.4:9000"; shift ;;
+    --teensy)    link="tcp://192.168.50.3:9000"; shift ;;
     -*|"") ;;
     *) link="$1"; shift ;;
 esac
-
-# One window per bridge, that is per drone. A second window on the same bridge gets nothing: the ESP32-P4 and Teensy
-# bridges refuse a second ground station, and on others the two would keep taking the link from each other.
-if pid="$(pgrep -f -- "[p]indad_gcs --link $link( |$)" | head -n 1)" && [ -n "$pid" ]; then
-    echo "A ground station for $link is already running (process $pid). Close its window first, or: kill $pid" >&2
-    exit 1
-fi
+if in_use "$link"; then exit 1; fi
 
 # Each window needs its own local ports (the video for the window, RTSP): the first free ones, unless given.
 free_port() {
@@ -63,12 +99,7 @@ ports=()
 [[ " $* " == *" --preview-port"* ]] || ports+=(--preview-port "$(free_port 8081)")
 [[ " $* " == *" --rtsp-port"* || " $* " == *" --no-rtsp "* ]] || ports+=(--rtsp-port "$(free_port 8554)")
 
-if ! "$py" -c "import PySide6.QtWebEngineWidgets" 2>/dev/null && ! "$py" -c "import PyQt5.QtWebEngineWidgets" 2>/dev/null; then
-    echo "Qt WebEngine does not load with $py. Install PySide6 (pip) or python3-pyqt5.qtwebengine (apt)," >&2
-    echo "or point PINDAD_PYTHON at a Python that has it. See dgx-spark/README.md." >&2
-    exit 1
-fi
-
+check_qt
 cd "$here"
 echo "Ground station: link $link, Python $py"
 exec "$py" -m pindad_gcs --link "$link" "${ports[@]}" "$@"

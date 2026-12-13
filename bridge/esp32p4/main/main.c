@@ -35,6 +35,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lwip/sockets.h"
+#include "sdkconfig.h"
 
 #include "bridge.h"
 
@@ -431,7 +432,8 @@ static void heartbeat_task(void *arg)
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Pindad UGV-UAV bridge %s on the ESP32-P4", BRIDGE_VERSION);
+    ESP_LOGI(TAG, "Pindad UGV-UAV bridge %s on the ESP32-P4, %s: fixed address %s when no router answers.",
+             BRIDGE_VERSION, CONFIG_BRIDGE_HOSTNAME, CONFIG_BRIDGE_FIXED_IP);
     s_from_remote = xStreamBufferCreate(FROM_REMOTE_BUF, 1);
     s_tx_lock = xSemaphoreCreateMutex();
     if (s_from_remote == NULL || s_tx_lock == NULL) {

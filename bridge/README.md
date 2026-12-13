@@ -19,6 +19,7 @@ Both boards behave the same:
 | Board | Folder | Status (2026-12-03) |
 | --- | --- | --- |
 | **ESP32-P4** (Waveshare ESP32-P4-Module-DEV-KIT) | [`esp32p4/`](esp32p4/) | flown: take-off and landing from the window, video at about 440 KB/s |
+| **second ESP32-P4** for drone 2 (2026-12-13) | [`esp32p4/`](esp32p4/) with `sdkconfig.board2` | loaded; answers at 192.168.50.4; not yet flown |
 | **Teensy 4.1** with the PJRC Ethernet kit | [`teensy41/`](teensy41/) | works: video at 439 KB/s, telemetry, take-off from the window |
 
 The [system guide (PDF)](../docs/Pindad-UGV-UAV-system-guide.pdf) has the same information with diagrams,
@@ -31,6 +32,7 @@ including the phone.
 | DGX Spark, Ethernet port `enP7s7` | 192.168.50.1/24 (NetworkManager profile `pindad-bridge`) | |
 | ESP32-P4 bridge, drone 1 | 192.168.50.2: it asks for an address first and takes this one when no router answers within 6 s | TCP 9000 ground station; log on the board's USB-C "UART" port |
 | Teensy 4.1 bridge, drone 2 | 192.168.50.3, fixed | TCP 9000 ground station, TCP 9001 log |
+| second ESP32-P4 bridge, drone 2 | 192.168.50.4, the same way as the first board (`sdkconfig.board2`) | TCP 9000 ground station; log on its "UART" port |
 
 On another DGX, give its Ethernet port the address once (type it yourself):
 
@@ -74,6 +76,12 @@ board Ethernet     ──► the DGX's Ethernet port or the switch
   board, so never open it during a flight.
 - **Firmware:** `esp32p4/flash.sh`. It uses ESP-IDF v6.1.1 and the high-speed build (`build-hs`). After loading,
   the log shows "USB link to the remote: high speed."
+- **Two boards:** `./flash.sh flash 1` loads drone 1's firmware (192.168.50.2), `./flash.sh flash 2` drone 2's
+  (192.168.50.4, `sdkconfig.board2`). With both boards plugged in, name the port:
+  `ESPPORT=/dev/serial/by-id/usb-1a86_..._SERIAL-if00 ./flash.sh flash 2` (`./flash.sh list` shows them).
+- **Chip revision:** older boards carry ESP32-P4 revision v1.x, and the default build (for v3.x) is refused on
+  them. `flash.sh` reads the chip's revision and builds the matching firmware (`sdkconfig.rev1`, `build-hs*-rev1`).
+  On the laptop setup of 2026-12-13, board 1 (serial ending 6166) is v3.2 and board 2 (serial ending 7712) is v1.3.
 
 ## Teensy 4.1 (drone 2)
 
@@ -90,7 +98,12 @@ Teensy Ethernet pins ──► PJRC kit (MagJack) ──► the DGX's Ethernet p
 ## Two drones at once
 
 The DGX has one Ethernet port. Join it and both boards with a small Ethernet switch (any unmanaged one), then
-open both windows: each one flies its own drone.
+open both windows: each one flies its own drone. Or open one window for both, with the Swarm view that moves
+them together: `./run-gui.sh --swarm` (see [`../dgx-spark/README.md`](../dgx-spark/README.md)).
+
+On a computer whose Ethernet port already has another address (a laptop on another network), add the bridges'
+network to it instead of replacing it: `nmcli device modify eno1 +ipv4.addresses 192.168.50.1/24` (until the
+next reconnection), or `nmcli con mod PROFILE +ipv4.addresses 192.168.50.1/24` to keep it.
 
 Prefer Ethernet throughout. The remotes fly the drones on 2.4 GHz, and a 2.4 GHz Wi-Fi radio right next to a
 remote can reduce its range.

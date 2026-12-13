@@ -5,7 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define BRIDGE_VERSION  "1.0"
+#define BRIDGE_VERSION  "1.1"
 #define BRIDGE_TCP_PORT 9000
 
 // usb_aoa.c: the board poses as an Android phone in accessory mode on its "USB" USB-C port.

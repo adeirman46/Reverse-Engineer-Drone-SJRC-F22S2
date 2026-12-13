@@ -9,4 +9,17 @@ menu "Pindad UGV-UAV bridge"
             when jumper H3 is removed (on "HOST" it goes to the board's hub, where nothing connects). The board's
             USB-A sockets always put out 5 V like the remote does: use a cable with the 5 V wire cut, and a USB-C
             OTG adapter on the remote.
+
+    config BRIDGE_FIXED_IP
+        string "Fixed address when no router answers"
+        default "192.168.50.2"
+        help
+            The board first asks for an address (DHCP). With no answer within 6 s (cable straight into the ground
+            station, or a switch without a router) it takes this one, on a /24 network. Every board on the same
+            switch needs its own: 192.168.50.2 for drone 1, 192.168.50.4 for the second ESP32-P4 (drone 2;
+            sdkconfig.board2). The Teensy 4.1 bridge uses 192.168.50.3.
+
+    config BRIDGE_HOSTNAME
+        string "Host name (DHCP)"
+        default "pindad-bridge"
 endmenu

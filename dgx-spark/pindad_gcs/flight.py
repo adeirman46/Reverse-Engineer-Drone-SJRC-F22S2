@@ -44,6 +44,9 @@ class Flight:
         self.sticks = [0.0, 0.0, 0.0, 0.0]  # yaw, throttle, roll, pitch (-1..1)
         self.sticks_at = 0.0
         self.sticks_enabled = True
+        # Sticks from the swarm (altitude moves): used only while the pilot's own sticks are idle.
+        self.auto_sticks = [0.0, 0.0, 0.0, 0.0]
+        self.auto_sticks_at = 0.0
         self.yaw_hold = (128, 0.0)
         self.enabled = True  # send flight messages (off when another device is the pilot)
         self.handshake = "idle"
@@ -87,7 +90,7 @@ class Flight:
             else:
                 nxt = time.monotonic()
         self.handshake = "idle"
-        if self.mission["state"] == "uploading":
+        if self.mission["state"] in ("uploading", "ready"):
             self._fail("The remote was disconnected.")
         if self.recording:
             self.recording = False
@@ -126,8 +129,13 @@ class Flight:
             if self.recording:
                 c["video"] = 1
             # While the app steers, set both ctrlPanel and VisionFollow like the official app's follow mode.
+            sticks = None
             if self.sticks_enabled and now - self.sticks_at < 0.4:
-                for name, v in zip(("rocker4", "rocker2", "rocker1", "rocker3"), self.sticks):
+                sticks = self.sticks
+            elif now - self.auto_sticks_at < 0.4:
+                sticks = self.auto_sticks
+            if sticks is not None:
+                for name, v in zip(("rocker4", "rocker2", "rocker1", "rocker3"), sticks):
                     c[name] = max(1, min(255, round(128 + v * 127)))
                 c["ctrlPanel"] = c["VisionFollow"] = 1
             if now < self.yaw_hold[1]:
@@ -148,6 +156,21 @@ class Flight:
         with self.lock:
             self.sticks = [clamp(yaw), clamp(thr), clamp(roll), clamp(pitch)]
             self.sticks_at = time.monotonic()
+
+    def set_auto_sticks(self, yaw, thr, roll, pitch):
+        """Sticks from the swarm. Like set_sticks, but the pilot's own sticks win while they are used."""
+        def clamp(v):
+            v = float(v)
+            return 0.0 if math.isnan(v) else max(-STICK_LIMIT, min(STICK_LIMIT, v))
+        with self.lock:
+            self.auto_sticks = [clamp(yaw), clamp(thr), clamp(roll), clamp(pitch)]
+            self.auto_sticks_at = time.monotonic()
+
+    def pilot_sticks_active(self, within=0.4):
+        """True while the pilot moves this drone's virtual sticks (in its cockpit window)."""
+        with self.lock:
+            return (self.sticks_enabled and time.monotonic() - self.sticks_at < within
+                    and any(abs(v) > 0.05 for v in self.sticks))
 
     def command(self, name):
         """Runs a named command; returns None on success or a message for the pilot."""
@@ -189,7 +212,7 @@ class Flight:
             self._hold("goHome", 1, 1.0)
         elif name == "cancel":
             self._hold("gpsMode", 1, 1.0)
-            if self.mission["state"] in ("uploading", "running"):
+            if self.mission["state"] in ("uploading", "ready", "running"):
                 self.mission.update(state="cancelled", msg="Mission cancelled.")
         elif name in ("gimbalUp", "gimbalDown"):
             now = time.monotonic()
@@ -364,7 +387,9 @@ class Flight:
         return s
 
     # ---------- waypoint mission ----------
-    def start_mission(self, points, alt, speed, hover):
+    def start_mission(self, points, alt, speed, hover, autostart=True):
+        """Uploads waypoints, then starts the mission. With autostart False the mission waits in state "ready"
+        after the last confirmation until go() (the swarm starts both drones in the same tick)."""
         d = self.tel.d
         if not self.link.connected:
             return "The remote is not connected."
@@ -390,7 +415,7 @@ class Flight:
             return "Speed must be 1 to 10 m/s."
         if not 0 <= hover <= 60:
             return "Hover time must be 0 to 60 s."
-        if self.mission["state"] == "uploading":
+        if self.mission["state"] in ("uploading", "ready"):
             return "A mission is already uploading."
         # The drone measures its distance limit from home (the take-off point).
         max_dist = self.mission_distance_limit()
@@ -405,7 +430,8 @@ class Flight:
                         " (up to 10 km).")
         with self.lock:
             self._mission = {"points": points, "alt": alt, "speed": int(speed), "hover": int(hover),
-                             "step": 0, "step_start": time.monotonic(), "last_send": 0.0, "saw_point": False}
+                             "step": 0, "step_start": time.monotonic(), "last_send": 0.0, "saw_point": False,
+                             "autostart": autostart, "started": 0.0}
             self.tel.waypoint_ack = -1
             self.mission = {"state": "uploading", "msg": "Uploading waypoints...", "total": len(points), "acked": 0}
         self.log(f"Mission: uploading {len(points)} waypoints at {alt:.0f} m, {speed} m/s.")
@@ -418,8 +444,19 @@ class Flight:
             return lim["dist"]
         return self.saved_limits[1] if self.saved_limits else DEFAULT_DIST_LIMIT
 
+    def go(self):
+        """Starts a mission that waits in state "ready" (start_mission with autostart False)."""
+        with self.lock:
+            if self.mission["state"] != "ready" or self._mission is None:
+                return "No mission is ready to start."
+            self._hold("popublicFly", 1, 1.0)
+            self._mission["started"] = time.monotonic()
+            self.mission.update(state="running", msg="Mission started.")
+        self.log("Mission: start sent.")
+        return None
+
     def clear_mission(self):
-        if self.mission["state"] != "uploading":
+        if self.mission["state"] not in ("uploading", "ready"):
             self.mission = {"state": "idle", "msg": "", "total": 0, "acked": 0}
 
     def _fail(self, why):
@@ -438,15 +475,20 @@ class Flight:
                 self._mission = None
             return
         if ms["state"] != "uploading":
-            return
+            return  # "ready": waits for go()
         ack = self.tel.waypoint_ack
         if m["step"] <= ack < ms["total"]:
             m["step"] = ack + 1
             ms["acked"] = m["step"]
             m["step_start"], m["last_send"] = now, 0.0
         if m["step"] >= ms["total"]:
+            if not m["autostart"]:
+                ms.update(state="ready", msg="Waypoints confirmed, waiting to start.")
+                self.log("Mission: all waypoints confirmed, waiting to start.")
+                return
             ms.update(state="running", msg="All waypoints confirmed. Starting the mission.")
             self._hold("popublicFly", 1, 1.0)
+            m["started"] = now
             self.log("Mission: all waypoints confirmed, start sent.")
             return
         if now - m["step_start"] > 6:

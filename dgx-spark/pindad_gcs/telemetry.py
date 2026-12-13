@@ -94,7 +94,7 @@ class Telemetry:
             r.append("Level calibration is running: keep the drone still on level ground.")
         if d["magErr"] == 1:
             r.append("Compass error: restart the drone, then calibrate the compass.")
-        elif d["magCal"] == 1 or d["magInt"] > 150:
+        elif d["magInt"] > 150:
             # The check is the drone's own; no command switches it off. Attitude mode does not hold position with
             # GPS + compass (the manual's way out when GPS mode will not start); not yet confirmed for the compass.
             s = (f"Compass disturbed here (interference {d['magInt']}, normal below 150): carry"
@@ -102,6 +102,8 @@ class Telemetry:
             s += (", or switch to attitude mode with the remote's GPS button (3 s) and steer it yourself (it drifts"
                   " with the wind)." if d["indoor"] == 0 else ".")
             r.append(s + " If it stays, calibrate the compass in an open place.")
+        elif d["magCal"] == 1:  # 9C bit 73 alone: the drone wants a calibration, the field here is fine
+            r.append(f"The drone asks for a compass calibration (its magnetic interference, {d['magInt']}, is normal here): calibrate the compass in an open place, away from metal and cars (remote: both sticks up and outward, then turn the drone as its manual shows).")
         if d["indoor"] == 0 and d["gpsFine"] == 0:
             r.append(f"GPS mode needs a GPS fix ({d['gpsNum']} satellites): wait in the open, or switch to"
                      " attitude mode with the remote's GPS button (3 s).")

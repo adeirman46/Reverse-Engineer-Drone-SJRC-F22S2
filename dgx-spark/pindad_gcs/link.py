@@ -8,6 +8,8 @@
   gadget       this computer poses as the Android phone itself (needs a USB *device* port, e.g. a
                Raspberry Pi's; see gadget.py).
   replay:FILE  plays back a capture (raw frames saved by tools/link.py) for testing without hardware.
+  sim:N        a simulated drone (sim.py): flies, answers commands and waypoints, no video. For trying the
+               window and the swarm without hardware.
 
 Remote -> us: FF 56 53 frames. Type 3 = video, type 5 = telemetry stream, type 6 = status.
 """
@@ -265,7 +267,7 @@ class TcpBackend:
                         link.on_connected(True)
                     link.on_bytes(data)
             except OSError as e:
-                link.log(f"phone app link: {e}; retrying in 3 s")
+                link.log(f"link to {host}:{self.port}: {e}; retrying in 3 s")
             self.sock = None
             link.on_connected(False)
             time.sleep(3)
@@ -315,4 +317,7 @@ def make_backend(spec):
         return TcpBackend(host, int(port or 9000))
     if spec.startswith("replay:"):
         return ReplayBackend(spec[7:])
-    raise SystemExit(f"unknown --link {spec!r} (use gadget, tcp://HOST[:9000] or replay:FILE)")
+    if spec.startswith("sim:") or spec == "sim":
+        from .sim import SimBackend
+        return SimBackend(spec[4:])
+    raise SystemExit(f"unknown --link {spec!r} (use gadget, tcp://HOST[:9000], replay:FILE or sim:N)")

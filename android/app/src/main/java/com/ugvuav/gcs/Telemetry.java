@@ -257,7 +257,7 @@ final class Telemetry {
         if ((sensors & 0x20) == 0) r.add("Level calibration is running: keep the drone still on level ground.");
         if (magErr == 1) {
             r.add("Compass error: restart the drone, then calibrate the compass.");
-        } else if (magNeedCal == 1 || magInterference > 150) {
+        } else if (magInterference > 150) {
             // The check is the drone's own; no command switches it off. Attitude mode does not hold position with
             // GPS + compass (the manual's way out when GPS mode will not start); not yet confirmed for the compass.
             String s = String.format(Locale.US, "Compass disturbed here (interference %d, normal below 150): carry"
@@ -267,6 +267,8 @@ final class Telemetry {
                       + " with the wind)."
                     : ".";
             r.add(s + " If it stays, calibrate the compass in an open place.");
+        } else if (magNeedCal == 1) {  // 9C bit 73 alone: the drone wants a calibration, the field here is fine
+            r.add(String.format(Locale.US, "The drone asks for a compass calibration (its magnetic interference, %d, is normal here): calibrate the compass in an open place, away from metal and cars (remote: both sticks up and outward, then turn the drone as its manual shows).", magInterference));
         }
         if (indoor == 0 && gpsFine == 0) {
             r.add("GPS mode needs a GPS fix (" + gpsNum + " satellites): wait in the open, or switch to attitude"

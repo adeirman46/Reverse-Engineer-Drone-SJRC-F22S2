@@ -5,3 +5,10 @@ sdkconfig
 sdkconfig.old
 sdkconfig.hs-out
 sdkconfig.hs-out.old
+build-hs-2/
+sdkconfig.hs-2-out
+sdkconfig.hs-2-out.old
+build-hs-rev1/
+build-hs-2-rev1/
+sdkconfig.hs-rev1-out*
+sdkconfig.hs-2-rev1-out*

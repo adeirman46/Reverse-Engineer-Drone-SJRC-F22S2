@@ -51,7 +51,9 @@
     videoRect: function (x, y, w, h) { rect = w > 0 && h > 0 ? [x, y, w, h] : null; placeVideo(); },
     haptic: function () {},
     snapshot: function () { call('snapshot', [], err); return ''; },
-    openLast: function () { call('openLast', [], err); return ''; }
+    openLast: function () { call('openLast', [], err); return ''; },
+    // Two drones (--swarm): the Swarm view's commands; errors come back as a toast.
+    swarm: function (cmd, arg) { call('swarm', [cmd, arg || ''], err); return ''; }
   };
 
   function connectChannel() {
@@ -63,6 +65,13 @@
       gcs = channel.objects.gcs;
       gcs.stateChanged.connect(function (s) { state = s; });
       gcs.toast.connect(function (msg, kind) { if (window.uiToast) window.uiToast(msg, kind); });
+      if (gcs.video) {  // another drone picked: its own video
+        gcs.video.connect(function (u) {
+          videoUrl = u;
+          var img = document.getElementById('qtvideo');
+          if (img) img.src = u; else addVideo();
+        });
+      }
       call('settings', [], function (t) { settings = t; });
       call('videoUrl', [], function (u) { videoUrl = u; addVideo(); });
     });
