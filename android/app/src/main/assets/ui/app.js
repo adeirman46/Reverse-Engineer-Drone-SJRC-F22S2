@@ -791,14 +791,12 @@
 
 
   // ---------------- two drones (ground station with --swarm): drone switch and Swarm view ----------------
-  // The state then carries "fleet" (which drone this cockpit shows) and "swarm" (pindad_gcs/swarm.py: both drones,
-  // the formation settings, the moves being written and the running program). api.swarm(cmd, json) runs its commands;
-  // the cockpit itself (video, sticks, buttons) flies the drone picked in the toolbar. Not on the phone (one remote).
+  // The state then carries "fleet" (which drone this cockpit shows) and "swarm" (pindad_gcs/swarm.py: both drones, the
+  // direction picked and whether they move). Pick up / down / left / right, then Start: both keep moving that way until
+  // Stop, then hold where they are. api.swarm(cmd, json) runs the commands; the cockpit itself (video, sticks, buttons)
+  // flies the drone picked in the toolbar. Not on the phone (one remote).
   const FLEET_C = ['#2ee6a6', '#4da3ff'];
-  const SW_ARROW = { up: '↑', down: '↓', left: '←', right: '→', forward: '⇡', back: '⇣', form: '⇆' };
-  const sw = { follow: true, fitted: false, lay: null, mk: null, tgt: [[], []], keys: {}, alertSeq: null, text: '', textLen: -1 };
-  let swDist = store.get('swarm.dist', 5);
-  const fmtNum = v => (Math.abs(v - Math.round(v)) < 0.05 ? String(Math.round(v)) : v.toFixed(1));
+  const sw = { follow: true, fitted: false, mk: null, keys: {}, alertSeq: null };
   const changed = (k, v) => { const j = JSON.stringify(v); if (sw.keys[k] === j) return false; sw.keys[k] = j; return true; };
   function swCall(cmd, arg) {
     if (!api.swarm) { toast('Two drones are needed: start the ground station with ./run-gui.sh --swarm.', 'bad'); return; }
@@ -826,7 +824,7 @@
   $('#fleet').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) pickDrone(+b.dataset.i); });
 
   function renderSwarm(s) {
-    const sv = s.swarm, f = s.fleet || { active: 0 }, st = sv.status, busy = st.state === 'running';
+    const sv = s.swarm, f = s.fleet || { active: 0 };
     // the panel's title: how many drones answer
     const live = sv.drones.filter(d => d.connected && d.fresh).length, ce = $('#sw-conn');
     setText(ce, live === sv.drones.length ? 'both drones connected' : live ? `${live} of ${sv.drones.length} drones connected` : 'no drone connected');
@@ -850,44 +848,17 @@
           `<b>DRONE ${i + 1}</b><span class="vals num">${vals}</span><span class="st ${c}">${esc(t)}</span>${why}</div>`;
       }).join('');
     }
-    // formation settings
-    const c = sv.cfg;
-    if (changed('cfg', c)) {
-      setText($('b', $('#sw-speed')), String(c.speed));
-      setText($('b', $('#sw-spacing')), fmtNum(+c.spacing));
-      $$('#sw-hmode button').forEach(b => setClass(b, 'on', b.dataset.v === c.heading_mode));
-      $$('#sw-side button').forEach(b => setClass(b, 'on', b.dataset.v === c.side));
-      $('#sw-hrow').hidden = c.heading_mode !== 'compass';
-      if (document.activeElement !== hIn) hIn.value = Math.round(c.heading);
-    }
-    setText($('b', $('#sw-dist')), fmtNum(swDist));
-    // the moves: being written, or the running program with its progress
-    const prog = busy && sv.prog ? sv.prog : null, steps = prog ? prog.steps : sv.draft;
-    if (changed('list', [!!prog, steps.map(x => [x.label, x.state || ''])])) {
-      $('#swlist').innerHTML = steps.length ? steps.map((x, i) =>
-        `<div class="wp ${x.state || ''}"><span class="n">${x.state === 'done' ? '✓' : i + 1}</span><span class="ar">${SW_ARROW[x.dir] || ''}</span>` +
-        `<span class="d">${esc(x.label)}</span>` +
-        (prog ? '' : `<button data-del="${i}" title="Remove">${icon('i-close').replace('class="i"', 'class="i sm"')}</button>`) + '</div>').join('')
-        : '<div class="wp-empty">Pick a distance, then a direction</div>';
-    }
-    if (sw.text && sv.draft.length > sw.textLen) { $('#sw-text').value = ''; sw.text = ''; }  // the typed moves were added
-    const pl = sv.plan, card = h => CARD[Math.round((((h % 360) + 360) % 360) / 45) % 8];
-    let sum = '', prob = '';
-    if (prog) sum = `Forward = ${Math.round(prog.heading)}° ${card(prog.heading)} · move ${Math.min(st.step + 1, steps.length)} of ${steps.length}`;
-    else if (pl && pl.steps && pl.steps.length) {
-      sum = `${pl.steps.length} move${pl.steps.length > 1 ? 's' : ''} · about ${fmtMin(pl.secs)} min · forward = ${Math.round(pl.heading)}° ${card(pl.heading)}`;
-    }
-    if (!prog && pl && pl.problems) prob = pl.problems.map(x => '⚠ ' + esc(x)).join('<br>');
-    setText($('#sw-sum'), sum);
-    if ($('#sw-prob').innerHTML !== prob) $('#sw-prob').innerHTML = prob;
-    const show = st.state !== 'idle' && !!st.msg;
-    $('#sw-status').className = 'mstatus' + (show ? ' show' : '') + (st.state === 'failed' || st.state === 'stopped' ? ' bad' : st.state === 'done' ? ' ok' : '');
+    // the direction picked, and whether both move
+    $$('#swarm .swdirs button').forEach(b => {
+      setClass(b, 'on', b.dataset.dir === sv.dir);
+      setClass(b, 'moving', !!sv.moving && b.dataset.dir === sv.dir);
+    });
+    const go = $('#sw-start'), label = sv.moving ? `Moving ${sv.dir}…` : 'Start';
+    if (go.dataset.l !== label) { go.dataset.l = label; go.innerHTML = icon('i-play').replace('class="i"', 'class="i sm"') + esc(label); }
+    setClass(go, 'off', !!sv.moving);
+    const st = sv.status;
+    $('#sw-status').className = 'mstatus' + (st.msg ? ' show' : '') + (st.state === 'stopped' ? ' bad' : st.state === 'idle' ? ' ok' : '');
     setText($('#sw-msg'), st.msg || '');
-    setClass($('#sw-run'), 'off', busy || !sv.draft.length || !!prob);
-    setClass($('#sw-clear'), 'off', busy || !sv.draft.length);
-    setClass($('#sw-form'), 'off', busy);
-    ['#sw-takeoff', '#sw-land', '#sw-rth'].forEach(id => setClass($(id), 'off', busy));
-    $$('#swarm .dirs button').forEach(b => setClass(b, 'off', busy));
     // the other drone's messages (why its motors did not start...): the cockpit shows only the picked drone's
     sv.drones.forEach((d, i) => {
       const k = 'al' + i, al = d.alert;
@@ -897,7 +868,7 @@
       sw[k] = al.seq;
       if (i !== f.active && al.text) toast(`${d.name}: ${al.text}`, al.kind === 'ok' ? 'ok' : 'bad');
     });
-    // messages that come later (program finished or stopped)
+    // the swarm's own messages (started, stopped and why)
     const a = sv.alert;
     if (sw.alertSeq === null || a.seq < sw.alertSeq) sw.alertSeq = a.seq;
     else if (a.seq !== sw.alertSeq) { sw.alertSeq = a.seq; if (a.text) toast(a.text, a.kind === 'ok' ? 'ok' : 'bad'); }
@@ -908,64 +879,15 @@
     pickDrone(+r.dataset.i);
     setView('fly');  // that drone's cockpit: video, sticks, its own buttons
   });
-  // steppers: + / - with a step that grows with the value; the state then shows what the ground station took
-  function swStepper(id, key, min, max, step) {
-    $$('button', $(id)).forEach(b => {
-      b.onclick = () => {
-        const cur = key === 'dist' ? swDist : S && S.swarm ? +S.swarm.cfg[key] : NaN;
-        if (!isNum(cur)) return;
-        const d = +b.dataset.d, st = step(d > 0 ? cur : cur - 0.01);
-        let v = d > 0 ? Math.floor(cur / st + 1e-6) * st + st : Math.ceil(cur / st - 1e-6) * st - st;
-        v = Math.max(min, Math.min(max, Math.round(v * 10) / 10));
-        haptic();
-        setText($('b', $(id)), fmtNum(v));
-        if (key === 'dist') { swDist = v; store.set('swarm.dist', v); } else swCall('config', { [key]: v });
-      };
-    });
-  }
-  swStepper('#sw-speed', 'speed', 1, 10, () => 1);
-  swStepper('#sw-spacing', 'spacing', 3, 200, v => (v < 20 ? 1 : 5));
-  swStepper('#sw-dist', 'dist', 1, 500, v => (v < 10 ? 1 : v < 50 ? 5 : 10));
-  const hIn = $('input', $('#sw-heading'));
-  const setHeading = v => { v = ((Math.round(v) % 360) + 360) % 360; hIn.value = v; swCall('config', { heading: v }); };
-  $$('button', $('#sw-heading')).forEach(b => { b.onclick = () => setHeading((+hIn.value || 0) + +b.dataset.d); });
-  hIn.addEventListener('change', () => setHeading(+hIn.value || 0));
-  $$('#sw-hmode button').forEach(b => { b.onclick = () => swCall('config', { heading_mode: b.dataset.v }); });
-  $$('#sw-side button').forEach(b => { b.onclick = () => swCall('config', { side: b.dataset.v }); });
-  $$('#swarm .dirs button').forEach(b => { b.onclick = () => { haptic(); swCall('add', { dir: b.dataset.dir, m: swDist }); }; });
-  function swAddText() {
-    const t = $('#sw-text').value.trim();
-    if (!t) return;
-    sw.text = t;
-    sw.textLen = S && S.swarm ? S.swarm.draft.length : 0;
-    swCall('addText', t);
-  }
-  $('#sw-add').onclick = swAddText;
-  $('#sw-text').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') swAddText(); });
-  $('#swlist').addEventListener('click', e => { const d = e.target.closest('[data-del]'); if (d) swCall('remove', +d.dataset.del); });
-  $('#sw-clear').onclick = () => swCall('clear');
-  $('#sw-run').onclick = () => {
-    const sv = S && S.swarm;
-    if (!sv) return;
-    if (!sv.draft.length) { toast('Add moves first: pick a distance, then a direction.', 'bad'); return; }
-    if (sv.status.state === 'running') { toast('A program is already running.', 'bad'); return; }
-    const pl = sv.plan;
-    if (pl && pl.problems && pl.problems.length) { toast(pl.problems.join(' '), 'bad'); return; }
-    confirmAction({ title: 'Move both drones together?', icon: 'i-swarm', kind: 'warn', label: 'Slide to run with both drones',
-      text: `${sv.draft.map(x => x.label.toLowerCase()).join(', ')}, at ${sv.cfg.speed} m/s. Forward = ${pl ? Math.round(pl.heading) + '°' : '?'} ` +
-        (sv.cfg.heading_mode === 'compass' ? '(compass)' : "(drone 1's nose)") +
-        '. Both make each move at the same time. Stop both (or the space bar) ends it: both hover.',
-      action: () => swCall('run') });
-  };
-  $('#sw-form').onclick = () => {
-    const c = S && S.swarm && S.swarm.cfg;
-    if (!c) return;
-    const where = c.side === 'behind' || c.side === 'ahead' ? `${c.side} of` : `to the ${c.side} of`;
-    confirmAction({ title: 'Form up?', icon: 'i-form', kind: 'warn', label: 'Slide to form up',
-      text: `Drone 2 flies to ${fmtNum(+c.spacing)} m ${where} drone 1 (${c.heading_mode === 'compass' ? 'compass heading ' + Math.round(c.heading) + '°' : "by drone 1's nose"}), ` +
-        `at its own altitude (at least 5 m), ${c.speed} m/s. Drone 1 holds its position.`,
-      action: () => swCall('formUp', { spacing: +c.spacing, side: c.side }) });
-  };
+  $$('#swarm .swdirs button').forEach(b => {
+    b.onclick = () => {
+      haptic();
+      $$('#swarm .swdirs button').forEach(x => setClass(x, 'on', x === b));  // at once; the state confirms it
+      swCall('dir', b.dataset.dir);
+    };
+  });
+  $('#sw-start').onclick = () => { haptic(); swCall('start'); };
+  $('#sw-halt').onclick = () => { haptic(); swCall('stop'); };
   $('#sw-takeoff').onclick = () => {
     if (!S || !S.swarm) return;
     const b = S.swarm.drones.filter(d => d.blockers && d.blockers.length).map(d => `${d.name}: ${d.blockers.join(' ')}`).join(' ');
@@ -978,7 +900,7 @@
   $('#sw-rth').onclick = () => confirmAction({ title: 'Both return home?', icon: 'i-home', kind: 'warn', label: 'Slide to return home',
     text: 'Each climbs to its return-home altitude, flies back to where it took off and lands. Check that their ways home do not cross.',
     action: () => swCall('rth') });
-  $('#sw-stop').onclick = () => { haptic(); swCall('stop'); };
+  $('#sw-stop').onclick = () => { haptic(); swCall('stopAll'); };
   document.addEventListener('keydown', e => {  // space bar: stop both (Swarm view, not while typing)
     if (view !== 'swarm' || e.code !== 'Space' || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '')) return;
     e.preventDefault();
@@ -987,83 +909,38 @@
   $('#swt-layer').onclick = toggleLayer;
   $('#swt-fit').onclick = () => { sw.follow = true; setClass($('#swt-fit'), 'active', true); swFit(true); };
 
-  // map: both drones (numbered), and in the Swarm view their distance, the forward direction and the moves
-  function dest(lat, lon, brg, m) {
-    const b = brg * Math.PI / 180, r = 6371000;
-    return [lat + m * Math.cos(b) / r * 180 / Math.PI, lon + m * Math.sin(b) / (r * Math.cos(lat * Math.PI / 180)) * 180 / Math.PI];
-  }
+  // map: both drones, numbered (in every view: the shown drone is highlighted)
   const showL = (l, on) => { if (on && !map.hasLayer(l)) l.addTo(map); else if (!on && map.hasLayer(l)) l.remove(); };
-  function swLayers() {
-    if (sw.lay) return sw.lay;
-    sw.mk = FLEET_C.map((c, i) => L.marker([0, 0], { interactive: false, zIndexOffset: 1100 + i,
-      icon: L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
-        html: `<div class="mk-fleet" style="--c:${c}"><svg viewBox="0 0 40 40"><use href="#${i ? 'i-arrow2' : 'i-arrow'}"/></svg><b>${i + 1}</b></div>` }) }));
-    sw.lay = {
-      fwd: L.polyline([], { color: '#ffb547', weight: 2, opacity: 0.9, interactive: false }),
-      fwdMk: L.marker([0, 0], { interactive: false, icon: L.divIcon({ className: '', html: '<span class="sw-label fwd">FWD</span>', iconSize: null }) }),
-      path: FLEET_C.map(c => L.polyline([], { color: c, weight: 2.5, opacity: 0.95, dashArray: '7 7', interactive: false }))
-    };
-    map.on('dragstart', () => { if (view === 'swarm') { sw.follow = false; setClass($('#swt-fit'), 'active', false); } });
-    return sw.lay;
-  }
   function renderFleetMap(s) {
-    const lay = swLayers(), sv = s.swarm, ds = sv.drones, act = s.fleet ? s.fleet.active : 0, inSw = view === 'swarm';
-    const live = d => !!(d.hasFix && d.fresh);
+    if (!sw.mk) {
+      sw.mk = FLEET_C.map((c, i) => L.marker([0, 0], { interactive: false, zIndexOffset: 1100 + i,
+        icon: L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
+          html: `<div class="mk-fleet" style="--c:${c}"><svg viewBox="0 0 40 40"><use href="#${i ? 'i-arrow2' : 'i-arrow'}"/></svg><b>${i + 1}</b></div>` }) }));
+      map.on('dragstart', () => { if (view === 'swarm') { sw.follow = false; setClass($('#swt-fit'), 'active', false); } });
+    }
+    const ds = s.swarm.drones, act = s.fleet ? s.fleet.active : 0;
     if (map.hasLayer(droneMk)) droneMk.remove();
     ds.forEach((d, i) => {
-      const mk = sw.mk[i];
-      showL(mk, live(d));
-      if (!live(d)) return;
+      const mk = sw.mk[i], on = !!(d.hasFix && d.fresh);
+      showL(mk, on);
+      if (!on) return;
       mk.setLatLng([d.lat, d.lon]);
       const el = mk.getElement(), box = el && el.firstChild, svg = el && el.querySelector('svg');
       if (svg) svg.style.transform = `rotate(${d.yaw || 0}deg)`;
       if (box) setClass(box, 'active', i === act);
     });
-    const running = sv.status.state === 'running' && sv.prog, d0 = ds[0], fw = inSw && live(d0);
-    showL(lay.fwd, fw); showL(lay.fwdMk, fw);
-    if (fw) {
-      const h = running ? sv.prog.heading : sv.heading, len = 18;
-      const tip = dest(d0.lat, d0.lon, h, len);
-      lay.fwd.setLatLngs([[[d0.lat, d0.lon], tip], [dest(tip[0], tip[1], h + 150, len * 0.18), tip, dest(tip[0], tip[1], h - 150, len * 0.18)]]);
-      lay.fwdMk.setLatLng(dest(d0.lat, d0.lon, h, len * 1.25));
-    }
-    const pr = !inSw ? null : running ? sv.prog : sv.plan && sv.plan.steps && sv.plan.steps.length ? sv.plan : null;
-    for (let i = 0; i < 2; i++) {
-      const d = ds[i], pts = [], marks = sw.tgt[i];
-      let n = 0;
-      if (pr && live(d)) {
-        pts.push([d.lat, d.lon]);
-        pr.steps.forEach((st, k) => {
-          const t = st.targets[i];
-          if (!t) return;
-          if (st.state !== 'done') pts.push([t[0], t[1]]);
-          if (!marks[n]) marks[n] = L.marker([0, 0], { interactive: false, zIndexOffset: 600 });
-          const html = `<div class="mk-swt${st.state === 'done' ? ' done' : ''}" style="--c:${FLEET_C[i]}">${k + 1}</div>`;
-          if (marks[n]._h !== html) { marks[n]._h = html; marks[n].setIcon(L.divIcon({ className: '', html, iconSize: [18, 18], iconAnchor: [9, 9] })); }
-          marks[n].setLatLng([t[0], t[1]]);
-          showL(marks[n], true);
-          n++;
-        });
-      }
-      for (let j = n; j < marks.length; j++) showL(marks[j], false);
-      lay.path[i].setLatLngs(pts);
-      showL(lay.path[i], pts.length > 1);
-    }
-    if (inSw && sw.follow) swFit(false, s);
+    if (view === 'swarm' && sw.follow) swFit(false, s);
   }
-  /** Both drones (and the targets of the moves) in the part of the map the panels leave free. */
+  /** Both drones in the part of the map the panels leave free. */
   function swFit(force, s) {
     s = s || S;
     if (!s || !s.swarm || !map) return;
-    const sv = s.swarm, pts = [];
-    sv.drones.forEach(d => { if (d.hasFix && d.fresh) pts.push([d.lat, d.lon]); });
-    const pr = sv.status.state === 'running' && sv.prog ? sv.prog : sv.plan;
-    if (pr && pr.steps) pr.steps.forEach(st => st.targets.forEach(t => { if (t) pts.push([t[0], t[1]]); }));
+    const pts = s.swarm.drones.filter(d => d.hasFix && d.fresh).map(d => [d.lat, d.lon]);
     if (!pts.length) return;
-    const b = L.latLngBounds(pts), sz = map.getSize(), pad = { paddingTopLeft: [110, 70], paddingBottomRight: [330, 40], maxZoom: 20 };
-    if (force || !sw.fitted) { map.fitBounds(b.pad(0.25), pad); sw.fitted = true; return; }
+    const b = L.latLngBounds(pts), sz = map.getSize(), pad = { paddingTopLeft: [110, 70], paddingBottomRight: [330, 40], maxZoom: 19 };
+    if (force || !sw.fitted) { map.fitBounds(b.pad(0.5), pad); sw.fitted = true; return; }
     const free = L.latLngBounds(map.containerPointToLatLng([110, 70]), map.containerPointToLatLng([sz.x - 330, sz.y - 40]));
-    if (!free.contains(b)) map.fitBounds(b.pad(0.25), pad);
+    if (!free.contains(b)) map.fitBounds(b.pad(0.5), pad);
   }
 
   // ---------------- settings ----------------

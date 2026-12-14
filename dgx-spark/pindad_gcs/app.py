@@ -211,8 +211,7 @@ def run_swarm(args, ap):
                      "link": link, "spec": spec, "name": name})
         preview_port, rtsp_port = preview_port + 1, rtsp_port + 1
     from .swarm import Swarm
-    swarm = Swarm([c["link"] for c in ctxs], [c["name"] for c in ctxs], log, settings.get("swarm"),
-                  save=save_settings, draft=settings.get("swarm_moves"))
+    swarm = Swarm([c["link"] for c in ctxs], [c["name"] for c in ctxs], log)
     for c in ctxs:
         c["link"].start()
     from .ui import run_swarm_ui

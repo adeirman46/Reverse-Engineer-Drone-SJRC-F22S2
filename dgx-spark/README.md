@@ -52,7 +52,7 @@ On the DGX Spark, `run-gui.sh` starts the window with the libraries installed th
 ./run-gui.sh --esp32p4               # drone 1: the ESP32-P4 bridge (192.168.50.2)
 ./run-gui.sh --teensy                # drone 2: the Teensy 4.1 bridge (192.168.50.3), in a second window
 ./run-gui.sh tcp://PHONE_IP:9000     # the phone app as the bridge
-./run-gui.sh --swarm                 # both drones in one window: the two ESP32-P4 bridges (.2 and .4)
+./run-gui.sh                         # both drones in one window (= --swarm): the two ESP32-P4 bridges (.2 and .4)
 ./run-gui.sh --swarm sim             # the same with two simulated drones (no hardware)
 ./install-launchers.sh               # once: desktop icons "Drone 1 · ESP32-P4" and "Drone 2 · Teensy"
 ```
@@ -87,24 +87,18 @@ the same network but only one of them reaches the bridge.
 
 ## Two drones: the Swarm view
 
-`--swarm` opens the cockpit once for both drones. The toolbar's **Drone 1 | Drone 2** picks the drone the cockpit
-shows and flies; the **Swarm** button (next to Plan) opens the view that flies both together:
+`./run-gui.sh` (or `--swarm`) opens the cockpit once for both drones. The toolbar's **Drone 1 | Drone 2** picks the
+drone the cockpit shows and flies; the **Swarm** button (next to Plan) opens the view that flies both together:
 
-- **Both:** take off, land, return home, stop (also the space bar). Stop ends automatic flight: both hover.
-- **Formation:** directions from drone 1's nose (left = left in drone 1's video) or from a compass heading; speed
-  of the waypoint moves; **Form up** (drone 2 to a set distance left, right, behind or ahead of drone 1, which
-  holds; refused when drone 2's straight way there would pass over drone 1).
-- **Moves:** a distance and a direction (up, down, forward, back, left, right), or typed: `up 10, left 15, right 30`
-  (also `naik`, `turun`, `maju`, `mundur`, `kiri`, `kanan`). The map shows where each drone will go; the list is
-  kept between runs.
-- **How:** every target is a drone's start position plus the sum of the moves, so both keep their places relative
-  to each other. Up and down: the throttle stick until the altitude is reached, the drone that gets ahead waits.
-  Other moves: a one-waypoint mission (like Fly here) uploaded to both and started on both in the same tick.
-- **Stops by itself** (both hover): no live data from one drone, the pilot moving a drone's sticks, a drone returning home, landing or reporting low battery, a waypoint not confirmed or
-  not reached in time. The GPS-button pulse that stops a drone is sent at most once every 4 s per drone (held for
-  3 s it would switch GPS to attitude mode).
-- **No distance check** between the drones: it would rest on two GPS positions, each a few metres off, which says
-  little when the drones are close. The pilot keeps them apart.
+- **Both** (left edge): take off, land, return home, stop. Stop both also ends automatic flight (return home,
+  missions): the GPS-button pulse, at most once every 4 s per drone (held for 3 s it would switch GPS to attitude).
+- **Move both together:** Up, Down, Left or Right, then **Start**: both get the same stick at the same time and
+  keep moving until **Stop** (or the space bar), which centres the sticks: both hold where they are (position in GPS
+  mode, altitude only in attitude mode). Another direction while moving turns both to it at once.
+- Left and right are each drone's own, as on its remote: face both the same way before take-off.
+- **Stops by itself** (both hover): no live data from one drone, a drone not flying, returning home or with a
+  critically low battery, flight control switched off, the pilot moving a drone's sticks in the cockpit.
+- Messages from the drone the cockpit does not show (why its motors did not start...) appear as well.
 - Tested with simulated drones (`tests/test_swarm.py`, `--swarm sim`); not yet flown.
 
 ## Watching the video
@@ -157,11 +151,11 @@ journalctl -u pindad-gcs -f
 | `pindad_gcs/video.py` | frame assembly, RTSP server, preview, photo and MP4 recording (GStreamer; PyAV on Windows, or with `PINDAD_VIDEO=av`) |
 | `pindad_gcs/mavlink_bridge.py` | MAVLink telemetry and commands (pymavlink) |
 | `pindad_gcs/ui.py`, `qt_shim.js` | Qt window running the shared interface from `android/app/src/main/assets/ui` |
-| `pindad_gcs/swarm.py` | two drones together: formation, moves, safety checks (the Swarm view) |
+| `pindad_gcs/swarm.py` | two drones together: direction, start / stop, safety checks (the Swarm view) |
 | `pindad_gcs/sim.py` | a simulated drone behind a simulated remote (`--link sim:1`, `--swarm sim`) |
 | `pindad_gcs/bridge.py`, `gadget.py` | the older Python bridge, for a Linux board with a USB device port; the ESP32-P4 and Teensy firmware (`../bridge`) replace it |
 | `run-gui.sh` | starts the window on the DGX Spark: `--esp32p4`, `--teensy` or a link; one window per bridge |
 | `install-launchers.sh`, `launchers/` | desktop icons for the two drones (`--remove` takes them away) |
 | `systemd/pindad-gcs.service` | start at boot |
-| `tests/test_swarm.py` | swarm tests with two simulated drones (about 60 s): `python3 tests/test_swarm.py` |
+| `tests/test_swarm.py` | swarm tests with two simulated drones (about 40 s): `python3 tests/test_swarm.py` |
 | `tests/test_offline.py` | offline tests (limits message, battery estimate, flight logic and mission distance checks with made-up telemetry): `python3 tests/test_offline.py` |

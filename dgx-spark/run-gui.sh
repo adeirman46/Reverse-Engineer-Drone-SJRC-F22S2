@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
 # Start the Pindad UGV - UAV ground station window (Qt) on this computer.
 #
-#   ./run-gui.sh                           the ESP32-P4 bridge on a direct cable (tcp://192.168.50.2:9000)
-#   ./run-gui.sh --esp32p4                 the same: drone 1, the ESP32-P4 bridge (192.168.50.2)
-#   ./run-gui.sh --teensy                  drone 2, the Teensy 4.1 bridge (192.168.50.3), in a second window
-#   ./run-gui.sh --esp32p4-2               drone 2 on the second ESP32-P4 board (192.168.50.4)
-#   ./run-gui.sh --swarm                   both drones together: the swarm window and a cockpit per drone, through
-#                                          the two ESP32-P4 boards (192.168.50.2 and 192.168.50.4)
-#   ./run-gui.sh --swarm tcp://A tcp://B   the swarm with two other links (e.g. --swarm tcp://192.168.50.2 tcp://192.168.50.3)
-#   ./run-gui.sh --swarm sim               the swarm with two simulated drones (no hardware: to try it out)
+#   ./run-gui.sh                           both drones in one window (the same as --swarm): Drone 1 / Drone 2
+#                                          switch and the Swarm view, through the two ESP32-P4 boards (.2 and .4)
+#   ./run-gui.sh --swarm tcp://A tcp://B   both drones through two other links (e.g. tcp://192.168.50.2 tcp://192.168.50.3)
+#   ./run-gui.sh --swarm sim               two simulated drones (no hardware: to try it out)
+#   ./run-gui.sh --esp32p4                 one drone only: drone 1, the ESP32-P4 bridge (192.168.50.2)
+#   ./run-gui.sh --esp32p4-2               one drone only: drone 2 on the second ESP32-P4 board (192.168.50.4)
+#   ./run-gui.sh --teensy                  one drone only: the Teensy 4.1 bridge (192.168.50.3)
 #   ./run-gui.sh tcp://auto                search the local networks for a bridge (ESP32-P4, Teensy, phone app)
 #   ./run-gui.sh tcp://192.168.8.20:9000   a bridge at a known address
 #   ./run-gui.sh replay:capture.bin        play a recorded capture (no drone needed)
@@ -59,6 +58,12 @@ check_qt() {
         exit 1
     fi
 }
+
+# No link and no single-drone flag: both drones in one window.
+case "${1:-}" in
+    --esp32p4|--esp32p4-2|--teensy|--swarm) ;;
+    ""|-*) set -- --swarm "$@" ;;
+esac
 
 if [ "${1:-}" = "--swarm" ]; then
     shift
