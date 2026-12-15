@@ -14,7 +14,9 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.text.SimpleDateFormat;
@@ -27,6 +29,7 @@ import java.util.Locale;
  * Video: the frames arrive already compressed (H.264 or H.265), so they are written straight into
  * an MP4 with MediaMuxer, no re-encoding and no quality loss. Recording starts at the next keyframe.
  * Photo: a JPEG of the live picture (MainActivity copies it from the video surface).
+ * Flight log (FlightLog): a zip for maps, into Download/Pindad UGV-UAV/Flights.
  * The drone also keeps its own full-quality copies on its SD card.
  */
 final class Media {
@@ -190,6 +193,51 @@ final class Media {
         }
     }
 
+    /**
+     * A finished flight log (FlightLog) into Download/Pindad UGV-UAV/Flights, where the Files app finds it and
+     * from where it is shared to the DGX Spark (Android 10+); on older phones it stays in the app's own
+     * Flights folder (Android/data/com.ugvuav.gcs/files/Flights, reachable over USB). False: not saved.
+     */
+    boolean saveFlightLog(File zip) {
+        Context c = link.context();
+        String n = zip.getName();
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues v = new ContentValues();
+                v.put(MediaStore.MediaColumns.DISPLAY_NAME, n);
+                v.put(MediaStore.MediaColumns.MIME_TYPE, "application/zip");
+                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER + "/Flights");
+                v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri u = c.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+                if (u == null) throw new IllegalStateException("the Download folder refused the file");
+                try (InputStream in = new FileInputStream(zip); OutputStream out = c.getContentResolver().openOutputStream(u)) {
+                    if (out == null) throw new IllegalStateException("no stream for " + u);
+                    byte[] buf = new byte[1 << 16];
+                    int k;
+                    while ((k = in.read(buf)) > 0) out.write(buf, 0, k);
+                } catch (Exception e) {
+                    c.getContentResolver().delete(u, null, null);
+                    throw e;
+                }
+                v.clear();
+                v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                c.getContentResolver().update(u, v, null, null);
+                saved(u.toString(), "application/zip", "Download/" + FOLDER + "/Flights/" + n);
+                return true;
+            }
+            File dir = new File(c.getExternalFilesDir(null), "Flights");
+            dir.mkdirs();
+            File f = new File(dir, n);
+            if (!zip.renameTo(f)) throw new IllegalStateException("cannot move it to " + f);
+            saved(Uri.fromFile(f).toString(), "application/zip", f.getAbsolutePath());
+            return true;
+        } catch (Exception e) {
+            link.log("Could not save the flight log " + n + " in Download (" + e.getMessage()
+                    + "); the app tries again at its next start.");
+            return false;
+        }
+    }
+
     private void saved(String u, String mime, String where) {
         lastUri = u;
         lastMime = mime;
@@ -207,6 +255,7 @@ final class Media {
         Telemetry.str(sb, "mime", lastMime);
         Telemetry.num(sb, "at", lastAt);
         Telemetry.num(sb, "rec", recording ? 1 : 0);
+        Telemetry.num(sb, "share", "application/zip".equals(lastMime) ? 1 : 0);  // the chip offers Send
         sb.setLength(sb.length() - 1);
         sb.append("},");
     }

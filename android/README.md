@@ -90,9 +90,25 @@ allows 120 m (500 m in a hidden mode) and 6000 m; if the drone keeps a lower max
   flight time left (about 25 min on a full battery, keeping 20 % for the drone's own low-battery return).
 - **Speed:** the official app always flies missions at 4 m/s; other speeds (1–10 m/s here) are not yet
   tested on the drone. At 4 m/s a 5 km leg takes 21 minutes.
-- **Height:** at most 409 m: the waypoint message carries the altitude in 12 bits of decimetres.
+- **Height:** at most 409 m: the waypoint message carries the altitude in 12 bits of decimetres. The drone
+  flies the waypoints at the height it has when the mission starts (the official app always sends the current
+  height; with 50 m in the waypoints it stayed at 30 m), so the app first takes it to the planned altitude with
+  the throttle stick (`Flight.climbTick`: P on the height still to go, D on the vertical speed, past the stick's
+  dead band, at most about 1.5 m/s up and 1 m/s down). It stops the mission if the drone does not climb for 8 s or
+  reports its height limit (raise Max altitude in Settings › Flight limits), when the pilot moves the sticks, on
+  Stop, and when the drone leaves GPS mode or turns home.
 - The official app only allows 16 waypoints within 300 m of the pilot, so long missions are new ground
   for this drone: try a short one first, then go further step by step.
+
+### Flight log for maps
+
+Each Record also writes a flight log (`FlightLog`, the same format as the DGX ground station): the live video
+as it arrived (raw H.265) with the drone's position, height, heading and gimbal on one clock, zipped into
+Download/Pindad UGV-UAV/Flights when the recording stops. The "Flight log saved · Send" chip opens the share
+sheet to send it to the DGX Spark, where `mapping/map.sh FLIGHT_….zip` makes the map for the UGV. A log cut
+short (the app closed while recording) is saved at the next start. Settings › Flight log with each video: off =
+the video only. The heading in the log and on the screen is the compass heading: the drone's 8B yaw turns
+counter-clockwise.
 
 ### Virtual sticks
 
@@ -116,7 +132,9 @@ sends them; features marked *to verify* use the protocol but were not yet confir
 | Steady battery %, reasons when the motors do not start | v1.3; logic tested on recorded and simulated data |
 | Flight limits, clearing a no-fly block | v1.3; messages match the official native code; to verify on the drone |
 | Missions up to 10 km, faster than 4 m/s | v1.4; the waypoint message has no distance limit; to verify on the drone, step by step |
-| Return home, Stop, Fly here, missions in flight | protocol from the official app; test outdoors with GPS |
+| Return home, Stop, Fly here, missions in flight | missions follow the waypoints (pilot, 2026-12-15) |
+| Missions: climb to the planned altitude first, heading arrow | v1.6; logic tested in the DGX simulator (`dgx-spark/tests/test_mission.py`); to verify in flight |
+| Flight log zip, Settings switch | v1.6; the Java code tested on a desktop JVM with a recorded capture, read by `mapping/`; to verify on the phone |
 | GPS / attitude, normal / sport | shown in the app; switched with the remote's buttons |
 
 ## First real flight (outdoors, by the pilot)
@@ -130,4 +148,11 @@ sends them; features marked *to verify* use the protocol but were not yet confir
 ## Building without Android Studio (ARM64 Linux)
 
 `../tools/build_apk.sh` builds the same sources with javac, d8, a small manifest converter and a
-minimal resources.arsc writer, because aapt2 has no ARM64 Linux build.
+minimal resources.arsc writer, because aapt2 has no ARM64 Linux build. Version 1.6 on the DGX Spark:
+
+```bash
+T=~/drone-re/tools
+JDK=$T/jdk21/bin ANDROID_JAR=$T/android-34/android.jar D8_JAR=$T/build-tools-35/d8.jar \
+  APKSIGNER_JAR=$T/build-tools-35/apksigner.jar LAMBDA_STUBS=$T/build-tools-35/core-lambda-stubs.jar \
+  KEYSTORE=$T/debug.keystore tools/build_apk.sh        # from the repository's root
+```

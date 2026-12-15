@@ -21,6 +21,19 @@ LIM_RTH = (20, 120)
 MISSION_MAX_POINTS = 16
 MISSION_LIMIT_MARGIN_M = 30
 DEFAULT_DIST_LIMIT = 1500
+# Mission altitude. The drone flies its waypoints at the height it has when the mission starts: the official app
+# always sends the current height in the waypoints, and with 50 m in them the drone stayed at 30 m (pilot,
+# 2026-12-15). So before the upload the ground station takes the drone to the mission's altitude itself, with the
+# throttle stick (the drone holds its position in GPS mode meanwhile). The stick sets a climb rate, so a PD loop:
+# P on the height still to go, D on the measured vertical speed (brakes before the target, as the telemetry and the
+# drone lag); no I-term, the climb rate already integrates into height.
+CLIMB_TOL_M = 0.8            # close enough: the barometer reads 0.1 m steps and wanders by a few decimetres
+CLIMB_SETTLE_S = 1.0         # held this long inside the tolerance: at the altitude
+CLIMB_KP = 0.1               # stick per metre still to go
+CLIMB_KD = 0.1               # stick per m/s of vertical speed
+CLIMB_MIN_STICK = 0.2        # past the stick's dead band (0.45 is about 1 m/s on this drone, see swarm.py)
+CLIMB_MAX_UP, CLIMB_MAX_DOWN = 0.6, 0.45   # about 1.5 m/s up, 1 m/s down
+CLIMB_STALL_S = 8.0          # no metre of progress for this long while pushing: the drone does not move
 
 
 def fmt_dist(m):
@@ -52,6 +65,7 @@ class Flight:
         self.handshake = "idle"
         self.mission = {"state": "idle", "msg": "", "total": 0, "acked": 0}
         self._mission = None
+        self.climb_stick = None  # throttle while a mission climbs to its altitude (-1..1), else None
         self.recording = False
         self.record_start = 0.0
         self.photo_seq = 1
@@ -90,11 +104,19 @@ class Flight:
             else:
                 nxt = time.monotonic()
         self.handshake = "idle"
-        if self.mission["state"] == "uploading":
+        self.climb_stick = None
+        if self.mission["state"] in ("climbing", "uploading"):
             self._fail("The remote was disconnected.")
         if self.recording:
-            self.recording = False
-            self.link.media.stop_recording()
+            self.stop_recording(send=False)
+
+    def stop_recording(self, send=True):
+        """Ends the recordings: the drone's SD card (send), the MP4 on this computer, the flight log (zipped)."""
+        if send:
+            self.link.send_drone(P.camera(P.CAM_RECORD_STOP))
+        self.recording = False
+        self.link.media.stop_recording()
+        self.link.flightlog.stop()
 
     def _handshake(self):
         self.handshake = "relay"
@@ -134,6 +156,8 @@ class Flight:
                 sticks = self.sticks
             elif now - self.auto_sticks_at < 0.4:
                 sticks = self.auto_sticks
+            elif self.climb_stick is not None:  # a mission going to its altitude (_climb_tick)
+                sticks = [0.0, self.climb_stick, 0.0, 0.0]
             if sticks is not None:
                 for name, v in zip(("rocker4", "rocker2", "rocker1", "rocker3"), sticks):
                     c[name] = max(1, min(255, round(128 + v * 127)))
@@ -212,7 +236,8 @@ class Flight:
             self._hold("goHome", 1, 1.0)
         elif name == "cancel":
             self._hold("gpsMode", 1, 1.0)
-            if self.mission["state"] in ("uploading", "running"):
+            if self.mission["state"] in ("climbing", "uploading", "running"):
+                self.climb_stick = None
                 self.mission.update(state="cancelled", msg="Mission cancelled.")
         elif name in ("gimbalUp", "gimbalDown"):
             now = time.monotonic()
@@ -222,6 +247,7 @@ class Flight:
             self.gimbal_target = max(0, min(P.GIMBAL_MAX, base + step))
             self.gimbal_sent_at = now
             self.link.send_drone(P.gimbal_position(self.gimbal_target))
+            self.link.flightlog.event("gimbal", self.gimbal_target)
             return None
         elif name == "gimbalStop":
             return None
@@ -249,18 +275,20 @@ class Flight:
                 self.xholds["MotorBeepCrtl"] = time.monotonic() + 1.0
         elif name == "photo":
             self.link.send_drone(P.camera(P.CAM_PHOTO, self.photo_seq & 0xFF))
+            self.link.flightlog.event("photo", self.photo_seq)  # where and when, for the SD card's photo
             self.photo_seq = 1 if self.photo_seq >= 255 else self.photo_seq + 1
             return None
         elif name == "record":
+            # Three recordings at once: the drone's SD card (full quality), the live stream as an MP4 on this
+            # computer, and the flight log (live stream + position, height, attitude) zipped for mapping/map.sh.
             if self.recording:
-                self.link.send_drone(P.camera(P.CAM_RECORD_STOP))
-                self.recording = False
-                self.link.media.stop_recording()
+                self.stop_recording()
             else:
                 self.link.send_drone(P.camera(P.CAM_RECORD_START))
                 self.recording = True
                 self.record_start = time.monotonic()
                 self.link.media.start_recording()
+                self.link.flightlog.start()
             return None
         else:
             return f"Unknown command: {name}"
@@ -413,8 +441,8 @@ class Flight:
             return "Speed must be 1 to 10 m/s."
         if not 0 <= hover <= 60:
             return "Hover time must be 0 to 60 s."
-        if self.mission["state"] == "uploading":
-            return "A mission is already uploading."
+        if self.mission["state"] in ("climbing", "uploading"):
+            return "A mission is already starting."
         # The drone measures its distance limit from home (the take-off point).
         max_dist = self.mission_distance_limit()
         home = self.tel.home
@@ -426,13 +454,31 @@ class Flight:
                         f" drone's distance limit is {fmt_dist(max_dist)} (waypoints must stay"
                         f" {MISSION_LIMIT_MARGIN_M} m inside it). Raise Max distance in Settings › Flight limits"
                         " (up to 10 km).")
+        now = time.monotonic()
+        climb = abs(alt - d["alt"]) > CLIMB_TOL_M
         with self.lock:
             self._mission = {"points": points, "alt": alt, "speed": int(speed), "hover": int(hover),
-                             "step": 0, "step_start": time.monotonic(), "last_send": 0.0, "saw_point": False}
+                             "step": 0, "step_start": now, "last_send": 0.0, "saw_point": False,
+                             # the climb: when it started, how far it had to go, its best so far and when
+                             "climb_start": now, "climb_from": d["alt"], "best": abs(alt - d["alt"]),
+                             "best_at": now, "inside_since": 0.0, "hlimit_since": 0.0}
             self.tel.waypoint_ack = -1
-            self.mission = {"state": "uploading", "msg": "Uploading waypoints...", "total": len(points), "acked": 0}
-        self.log(f"Mission: uploading {len(points)} waypoints at {alt:.0f} m, {speed} m/s.")
+            if climb:
+                self.mission = {"state": "climbing", "msg": self._climb_msg(alt, d["alt"]), "total": len(points),
+                                "acked": 0}
+            else:
+                self.mission = {"state": "uploading", "msg": "Uploading waypoints...", "total": len(points),
+                                "acked": 0}
+        if climb:
+            self.log(f"Mission: {len(points)} waypoints at {alt:.0f} m, {speed} m/s. First"
+                     f" {'climbing' if alt > d['alt'] else 'descending'} from {d['alt']:.1f} m to {alt:.0f} m.")
+        else:
+            self.log(f"Mission: uploading {len(points)} waypoints at {alt:.0f} m, {speed} m/s.")
         return None
+
+    @staticmethod
+    def _climb_msg(alt, now_alt):
+        return f"{'Climbing' if alt > now_alt else 'Descending'} to {alt:.0f} m (now {now_alt:.1f} m)..."
 
     def mission_distance_limit(self):
         """The distance limit missions must stay inside: the drone's confirmed one, else the one set here, else 1500 m."""
@@ -442,16 +488,81 @@ class Flight:
         return self.saved_limits[1] if self.saved_limits else DEFAULT_DIST_LIMIT
 
     def clear_mission(self):
-        if self.mission["state"] != "uploading":
+        if self.mission["state"] not in ("climbing", "uploading"):
             self.mission = {"state": "idle", "msg": "", "total": 0, "acked": 0}
 
     def _fail(self, why):
+        self.climb_stick = None
         self.mission.update(state="failed", msg=why)
         self.log("Mission: " + why)
+
+    def _climb_tick(self, now, m, ms):
+        """The mission's first step: up (or down) to its altitude with the throttle stick, then the upload."""
+        d, alt = self.tel.d, m["alt"]
+        why = None
+        if not self.tel.fresh():
+            why = "No live data from the drone: the climb stopped."
+        elif d["armed"] != 2:
+            why = "The drone is not flying any more."
+        elif d["indoor"] == 1:
+            why = "The drone left GPS mode."
+        elif d["flyMode"] == 1 or d["lowBat"] >= 2:
+            why = "The drone is returning home or landing on its own (battery?)."
+        elif not self.enabled:
+            why = "Flight control from this computer is off."
+        elif self.pilot_sticks_active():
+            why = "You took over with the sticks: mission stopped."
+        if why:
+            self._fail(why)
+            return
+        if self.sticks_enabled and now - self.sticks_at < 0.4:
+            m["best_at"] = now  # the pilot touches the sticks (centred, they win): paused, not stalled
+        err = alt - d["alt"]
+        if abs(err) <= CLIMB_TOL_M:
+            self.climb_stick = 0.0  # the drone holds this height by itself
+            if not m["inside_since"]:
+                m["inside_since"] = now
+            elif now - m["inside_since"] >= CLIMB_SETTLE_S:
+                self.climb_stick = None
+                m["step_start"], m["last_send"] = now, 0.0
+                ms.update(state="uploading", msg=f"At {d['alt']:.1f} m. Uploading waypoints...")
+                self.log(f"Mission: at {d['alt']:.1f} m after {now - m['climb_start']:.0f} s; uploading the waypoints.")
+            return
+        m["inside_since"] = 0.0
+        # The drone reports its height limit while we push up (9C bit 64): it will not climb any further.
+        if err > 0 and d.get("hLimit"):
+            if not m["hlimit_since"]:
+                m["hlimit_since"] = now
+            elif now - m["hlimit_since"] > 1.0:
+                self._fail(f"The drone stopped at its maximum altitude ({d['alt']:.0f} m). Raise Max altitude in"
+                           " Settings › Flight limits, or plan the mission lower.")
+                return
+        else:
+            m["hlimit_since"] = 0.0
+        if abs(err) < m["best"] - 1.0:  # a metre closer: progress
+            m["best"], m["best_at"] = abs(err), now
+        elif now - m["best_at"] > CLIMB_STALL_S:
+            lim = self.tel.lim["alt"] if self.tel.lim else 0
+            hint = (f" Its maximum altitude is {lim} m." if lim else
+                    " Its maximum altitude may be lower (beginner mode: 30 m): set it in Settings › Flight limits.")
+            self._fail(f"The drone did not {'climb' if err > 0 else 'descend'}: it stayed at {d['alt']:.0f} m for"
+                       f" {CLIMB_STALL_S:.0f} s.{hint if err > 0 else ''}")
+            return
+        u = CLIMB_KP * err - CLIMB_KD * d["vs"]
+        if u * err > 0:  # pushing towards the target: always past the dead band
+            u = math.copysign(max(abs(u), CLIMB_MIN_STICK), u)
+        # (else it is already moving fast towards the target: the small or reverse stick brakes)
+        self.climb_stick = max(-CLIMB_MAX_DOWN, min(CLIMB_MAX_UP, u))
+        ms["msg"] = self._climb_msg(alt, d["alt"])
 
     def _mission_tick(self, now):
         m, ms = self._mission, self.mission
         if m is None:
+            return
+        if ms["state"] != "climbing":
+            self.climb_stick = None
+        if ms["state"] == "climbing":
+            self._climb_tick(now, m, ms)
             return
         if ms["state"] == "running":
             if self.tel.d["flyMode"] == 4:

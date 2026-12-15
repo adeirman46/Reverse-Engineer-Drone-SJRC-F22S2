@@ -12,16 +12,33 @@ protocol so the drone can join other systems (UGVs, swarms, QGroundControl).
 
 ## Download
 
-**[⬇ Pindad-UGV-UAV-1.5.apk](releases/Pindad-UGV-UAV-1.5.apk)** (Android 8.0+, 181 KB)
+**[⬇ Pindad-UGV-UAV-1.6.apk](releases/Pindad-UGV-UAV-1.6.apk)** (Android 8.0+, 189 KB)
 
 1. Download the APK on the phone and open it (allow installing from your browser or file manager).
 2. Open **Pindad UGV - UAV** *first*, then plug the drone's remote into the phone, then tap **Connect**.
 3. If the official SJ F PRO app is installed, disable it (Settings › Apps) so it does not grab the remote.
 
 To update, unplug the remote first, then install the new APK over the old one.
-**From 1.4 to 1.5:** version 1.5 is signed with a new key, so Android refuses to install it over 1.4.
-Uninstall 1.4 first (Settings › Apps › Pindad UGV - UAV › Uninstall), then install 1.5. The app's own settings
-(stick mode, the saved mission plan) start fresh. Later versions install over 1.5 again.
+**From 1.5 to 1.6:** 1.6 was built on the DGX Spark and is signed with its key (the one of 1.4 and earlier), not
+the laptop key of 1.5, so Android refuses to install it over 1.5. Uninstall 1.5 first (Settings › Apps ›
+Pindad UGV - UAV › Uninstall), then install 1.6: the app's own settings (stick mode, flight limits, the saved
+mission plan) start fresh; photos, videos and flight logs stay in the Gallery and Download. Over 1.4 it installs
+directly. To keep updating 1.5 in place instead, rebuild it on the laptop with the 1.5 key
+([`tools/build_apk.sh`](tools/build_apk.sh)).
+
+### What's new in 1.6
+
+- **Missions climb to their altitude.** The drone flies its waypoints at the height it has (the official app always
+  sends the current height): with 50 m planned it stayed at 30 m. The app now first climbs (or descends) to the
+  planned altitude with the throttle stick, holding position, then uploads the waypoints and starts. The status line
+  shows "Climbing to 50 m (now 32.4 m)…". If the drone stops climbing (its max altitude, e.g. 30 m in beginner mode)
+  the mission stops with the reason; moving the sticks or Stop ends it too.
+- **Heading fixed.** The drone's yaw turns counter-clockwise (the official app draws it at minus the yaw); the map
+  arrow and the compass tape showed east and west swapped. Both now show the compass heading.
+- **Flight log for maps on the phone too.** Record also writes the drone's position, height, heading and gimbal
+  with the live video, in one zip in Download/Pindad UGV-UAV/Flights. The "Flight log saved · Send" chip sends it
+  to the DGX Spark (Quick Share, Drive, a chat), where `mapping/map.sh` makes the map for the UGV.
+  **Settings › Flight log with each video** switches it off (the video only).
 
 ### What's new in 1.5
 
@@ -114,6 +131,27 @@ on the DGX's desktop (or find them in the app grid by searching "drone").
 - Each icon opens that drone's window. Its messages go to `~/.cache/pindad-gcs/esp32p4.log` or `teensy.log`.
 - If the window can't open, for example because it is already open, a desktop notification says why.
 
+## Map for the UGV (flight log + Gaussian splatting)
+
+Each **Record** in the phone app (1.6) and the DGX / Windows ground station also writes a **flight log**: the live
+video with the drone's GPS position, height and attitude on one clock, zipped in `~/Pindad UGV-UAV/Flights/FLIGHT_….zip`
+(phone: Download/Pindad UGV-UAV/Flights; send it to the DGX). **Settings › Flight log with each video** turns it off.
+On the DGX Spark, [`mapping/`](mapping/) turns it into a map for the UGV:
+
+```bash
+cd mapping
+./build.sh              # once: the drone-map:dgx image (COLMAP 4.2 + GLOMAP with CUDA, gsplat), FROM the UGV's ugv:dgx
+./map.sh --latest       # the newest flight -> ~/Pindad UGV-UAV/Maps/FLIGHT_…/report.html
+```
+
+`./map.sh --view` opens the map **in 3D** in the browser: the splat with the drone's path and the route, and the UGV
+live in it over rosbridge (its GPS, FAST-LIO2 odometry and LiDAR points, joined to the map by an offset the GPS
+finds by itself).
+
+Frames → COLMAP / GLOMAP poses on the GPS → a 3D Gaussian splat (gsplat) → orthophoto + height map → **SAM 3.1** (the
+UGV's own segmenter, from `~/UGV`) → a cost map for Nav2 (`costmap.yaml`) and a route as GPS waypoints
+(`route.csv`), plus GeoTIFFs for QGIS. Step by step: [mapping/README.md](mapping/README.md).
+
 ## Two drones together (swarm)
 
 With two bridge boards (one per drone), one ground-station window flies both:
@@ -168,6 +206,7 @@ A bridge serves one connection at a time, so the Pi and the DGX window can't use
 | [`dgx-spark/`](dgx-spark/) | ground station for the DGX Spark / Linux (Python, Qt, GStreamer RTSP, MAVLink) |
 | [`bridge/`](bridge/) | USB bridge boards for the remote: ESP32-P4 and Teensy 4.1 firmware |
 | [`windows/`](windows/) | the ground station on Windows: `pindad_windows.py` and how to install it |
+| [`mapping/`](mapping/) | flight log → map for the UGV: COLMAP/GLOMAP, Gaussian splat, SAM 3.1 classes, cost map, route ([step by step](mapping/README.md)) |
 | [`raspberry-pi5/`](raspberry-pi5/) | `drone_video.py`: decodes a drone's video from its bridge on a Raspberry Pi 5 (or any Linux computer) |
 | [`docs/Pindad-UGV-UAV-system-guide.pdf`](docs/Pindad-UGV-UAV-system-guide.pdf) | system guide: the phone, ESP32-P4 and Teensy links, wiring, addresses, running two drones |
 | [`docs/PROTOCOL.md`](docs/PROTOCOL.md) | the decoded protocol: USB frames, every message and bit, video, behaviour, test results |

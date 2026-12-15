@@ -98,6 +98,9 @@ Good to know:
 - **The phone app as the bridge:** in the app, turn on PC control and Send video to PC (Settings › UGV / PC link).
 - **Photos and recordings** go to `%USERPROFILE%\Pindad UGV-UAV\Pictures` and `Videos`. A recording is an MP4 of the
   drone's video, unchanged.
+- **Flight log for the map:** each recording also writes `%USERPROFILE%\Pindad UGV-UAV\Flights\FLIGHT_….zip` (the
+  video with the drone's position, height and attitude). Maps are made on the DGX Spark: copy the zip into
+  `~/Pindad UGV-UAV/Flights/` there and run `mapping/map.sh --latest` ([../mapping/README.md](../mapping/README.md)).
 - **No RTSP server on Windows:** it needs GStreamer. The DGX Spark has it.
 - **Windows Firewall needs no change:** the window only connects out to the bridge.
 

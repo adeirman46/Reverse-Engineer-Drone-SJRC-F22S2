@@ -9,6 +9,8 @@
 #   JDK=/path/to/jdk/bin  ANDROID_JAR=/path/to/android.jar  BUILD_TOOLS=/path/to/build-tools/35.0.0 \
 #   KEYSTORE=/path/to/your.keystore  tools/build_apk.sh
 # Updates only install over an existing app when they are signed with the same keystore.
+# Version 1.6 was built on the DGX Spark with the tools in ~/drone-re/tools (JDK 21, build-tools 35, android-34) and
+# signed with ~/drone-re/tools/debug.keystore (CN=Drone Bridge Debug, like 1.4); android/README.md has the command.
 # With build-tools 34 (d8 8.2), compile with JDK 11: d8 8.2 fails on Link$FrameParser compiled by javac 21 or 25
 # ("NullPointerException: Cannot invoke String.length()"). Version 1.5 was built that way on an Ubuntu laptop:
 #   JDK=/usr/lib/jvm/java-11-openjdk-amd64/bin BUILD_TOOLS=~/Android/Sdk/build-tools/34.0.0 \

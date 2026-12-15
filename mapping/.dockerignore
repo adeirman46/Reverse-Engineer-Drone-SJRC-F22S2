@@ -1,0 +1,2 @@
+# The image copies nothing from here: map.sh mounts the code at run time.
+*

@@ -8,6 +8,8 @@ It speaks the bytes of the real link (docs/PROTOCOL.md): FF 56 53 frames with th
 9B, 9C, 9D, 9E 10 Hz), answers the startup handshake, the flight limits and the waypoints, and flies:
 start motors, take off (to 2 m), land, return home, waypoint missions (flyMode 4, then hover at the last point),
 Stop (the GPS-button pulse ends automatic flight) and the virtual sticks (only with ctrlPanel set, like the drone).
+Like the real drone: missions are flown at the height the drone has (the waypoints' altitude is not used), it stops
+at its maximum altitude (flight limits, 120 m until set; 9C height-limit flag) and its 8B yaw turns counter-clockwise.
 GPS positions wander by a few decimetres. No video. The flight model is simple: it checks the ground station's
 logic, not how the real drone flies.
 """
@@ -68,6 +70,7 @@ class SimBackend:
         self.mission, self.mission_i, self.hover_until = [], 0, 0.0
         self.rth_alt = 30
         self.limits = (120, 1500, 30)
+        self.at_limit = False
         self.bat = 12.35
         self.gps_off = [0.0, 0.0]
         self.prev = {}
@@ -169,8 +172,8 @@ class SimBackend:
             if d > 0.05:
                 want_ve, want_vn = de / d * v, dn / d * v
                 self.yaw = math.degrees(math.atan2(de, dn))
-            vz = max(-1.5, min(1.5, (alt - self.alt) * 0.8))
-            if d < 0.5 and abs(alt - self.alt) < 0.4:
+            # The real drone keeps its height through a mission (the ground station climbs first, flight.py).
+            if d < 0.5:
                 if not self.hover_until:
                     self.hover_until = now + hover
                 elif now >= self.hover_until:
@@ -207,6 +210,9 @@ class SimBackend:
         self.e += self.ve * dt
         self.n += self.vn * dt
         self.alt = max(0.0, self.alt + vz * dt)
+        self.at_limit = self.armed == 2 and self.alt >= self.limits[0]
+        if self.at_limit:  # the drone's maximum altitude (68 1B flight limits)
+            self.alt = float(self.limits[0])
         if self.landing and self.alt <= 0.0:
             self.armed, self.landing, self.fly_mode = 0, False, 0
             self.ve = self.vn = 0.0
@@ -224,7 +230,7 @@ class SimBackend:
     # ---------- telemetry ----------
     def _telemetry(self, slow):
         lat, lon = self.latlon(self.e + self.gps_off[0], self.n + self.gps_off[1])
-        yaw = round(self.yaw * 100)
+        yaw = round(-self.yaw * 100)  # 8B yaw turns counter-clockwise (docs/PROTOCOL.md 5.1); self.yaw is a heading
         p8 = _pack([(0, 16, 0), (16, 16, 0), (32, 16, yaw),
                     (48, 8, 0xEF), (63, 7, round(self.bat * 10)), (75, 2, self.armed), (77, 4, self.fly_mode),
                     (87, 1, self.takeoff), (88, 1, self.landing), (90, 5, 14), (95, 1, 1), (103, 2, 1)], 14)
@@ -232,7 +238,7 @@ class SimBackend:
         if slow:
             pct = max(0, min(100, math.floor((self.bat - 10.4) * 50)))
             p9c = _pack([(0, 10, 40), (10, 12, round(self.bat * 100)), (32, 1, 0), (33, 7, pct), (54, 7, 85),
-                         (82, 4, 1 if self.fly_mode == 1 else 0)], 12)
+                         (64, 1, self.at_limit), (82, 4, 1 if self.fly_mode == 1 else 0)], 12)
             home = self.home or (self.e, self.n)
             dist = round(math.hypot(self.e - home[0], self.n - home[1]))
             hs = min(255, round(math.hypot(self.ve, self.vn) * 10))

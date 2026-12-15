@@ -214,7 +214,9 @@
     if (lastMediaAt === null) { lastMediaAt = m.at; return; }
     if (m.at === lastMediaAt) return;
     lastMediaAt = m.at;
-    setText($('#saved-text'), (m.mime.indexOf('video') === 0 ? 'Video' : 'Photo') + ' saved to Gallery');
+    setText($('#saved-text'), m.mime === 'application/zip' ? 'Flight log saved for the map'
+      : (m.mime.indexOf('video') === 0 ? 'Video' : 'Photo') + ' saved to Gallery');
+    setText($('#saved b'), m.share ? 'Send' : 'Open');  // phone: send the flight log on to the DGX Spark
     $('#saved').classList.add('show');
     clearTimeout(savedTimer);
     savedTimer = setTimeout(() => $('#saved').classList.remove('show'), 7000);
@@ -484,7 +486,7 @@
     targetMk.setLatLng(e.latlng).addTo(map);
   }
   function hideMenu() { $('#mapmenu').classList.remove('show'); if (targetMk && map && map.hasLayer(targetMk) && !flyHereActive()) targetMk.remove(); }
-  function flyHereActive() { return S && S.mission && S.mission.total === 1 && (S.mission.state === 'uploading' || S.mission.state === 'running'); }
+  function flyHereActive() { return S && S.mission && S.mission.total === 1 && ['climbing', 'uploading', 'running'].includes(S.mission.state); }
   $('#mm-x').onclick = hideMenu;
   $('#mm-go').onclick = () => {
     const ll = menuLL;
@@ -769,8 +771,11 @@
     }
     if (m.far > RADIO_RANGE) warns.push('Beyond about 6 km the remote loses the drone; it then flies home on its own.');
     if (plan.speed > 4 && m.far > 1000) warns.push('The official app always flies missions at 4 m/s; faster is not yet tested on this drone: watch its speed.');
+    // The drone flies its waypoints at the height it has: the ground station first climbs (or descends) to plan.alt.
+    const dz = plan.alt - (S.d.alt || 0);
+    const first = Math.abs(dz) > 0.8 ? `First ${dz > 0 ? 'climbs' : 'descends'} from ${Math.round(S.d.alt || 0)} m to ${plan.alt} m, then ` : 'At ';
     confirmAction({ title: `Fly ${n} waypoint${n > 1 ? 's' : ''}?`, icon: 'i-flag', kind: warns.length ? 'bad' : 'warn', label: 'Slide to start the mission',
-      text: `At ${plan.alt} m and ${plan.speed} m/s: ${fmtDist(m.path)} along the waypoints, then ${fmtDist(m.back)} back home, about ${fmtMin(m.secs)} min. Tap Stop at any time to end it and fly yourself.`,
+      text: `${first}${Math.abs(dz) > 0.8 ? `${plan.speed} m/s at ${plan.alt} m` : `${plan.alt} m and ${plan.speed} m/s`}: ${fmtDist(m.path)} along the waypoints, then ${fmtDist(m.back)} back home, about ${fmtMin(m.secs)} min. Tap Stop at any time to end it and fly yourself.`,
       warn: warns.join(' '),
       action: () => sendMission(plan.pts, plan.alt, plan.speed, plan.hover) });
   };
@@ -1185,7 +1190,7 @@
     setClass($('#btn-stop'), 'off', !l.connected);
 
     setClass($('#btn-record'), 'on', s.cam.rec);
-    setText($('#rec-time'), s.cam.rec ? mmss(s.cam.recS) : '');
+    setText($('#rec-time'), s.cam.rec ? mmss(s.cam.recS) + (s.cam.log ? ' · LOG' : '') : '');  // LOG: the flight log for the map
     const vid = s.video || {};
     $('#novideo').style.display = vid.active ? 'none' : '';
     setText($('#nv-text'), !l.connected ? 'No video' : !l.videoOn ? 'Video off (Settings)' : 'Waiting for video…');
@@ -1368,7 +1373,7 @@
       clearMission() { if (mission.state !== 'uploading') mission = { state: 'idle', msg: '', total: 0, acked: 0 }; },
       connect() {},
       log() { return logText; },
-      settings() { return JSON.stringify({ video: 1, fill: 0, pcControl: 0, pcVideo: 0, sticks: 1, stickPriority: 0, port: 9000, addresses: '192.168.1.23 (Wi-Fi)', version: '1.0 demo' }); },
+      settings() { return JSON.stringify({ video: 1, fill: 0, pcControl: 0, pcVideo: 0, sticks: 1, stickPriority: 0, flightLog: 1, port: 9000, addresses: '192.168.1.23 (Wi-Fi)', version: '1.0 demo' }); },
       set() {},
       videoRect() {},
       haptic() {}

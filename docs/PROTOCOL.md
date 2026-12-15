@@ -99,6 +99,10 @@ Send point *n* every 200 ms until the flight controller answers message **0x84**
 then the next point. After the last one, a 1 s **popublicFly** pulse starts the mission (FlyMode 4).
 
 - The message has no distance limit (absolute coordinates) and carries at most 409.5 m of altitude.
+- **The drone flies a mission at the height it has.** The official app always sends the drone's current height as
+  the altitude (`ControlHyActivity.sendPointData` → `WaypointManager.start(list, this.height)`), and with 50 m in
+  the waypoints the drone stayed at 30 m (pilot, 2026-12-15). Our apps first take the drone to the mission's
+  altitude with the throttle stick (virtual sticks, GPS mode holds the position), then upload the waypoints.
 - The official app (`CustomMapView.addPointMarker`, `WaypointManager`) allows **16 points** within
   min(max distance, 300 m) of the phone, and always sends speed 4 (m/s) and hover time 2 (s). The manual
   also says 16 points, inside the red max-distance circle.
@@ -177,7 +181,9 @@ A stream of `58 id len payload XOR(id, len, payload)` messages.
 | BD, 8A, 8F, A8–AF, BF, C0–C7 | | others (8A drone type, AA ids, AF parameters, C1 battery cells, C4 cruise) |
 
 ### 5.1 8B (14 bytes)
-bytes 0–5 roll, pitch, yaw int16 (÷100 °); byte 6 sensor flags: bit 0 IMU ready, 1 barometer ready,
+bytes 0–5 roll, pitch, yaw int16 (÷100 °); **yaw turns counter-clockwise: the compass heading is −yaw** (the official
+app draws its drone at minus the yaw: `CustomMapView.setDroneLocation`, `DroneAngleView.setDroneAngle`; our apps show
+and log the compass heading); byte 6 sensor flags: bit 0 IMU ready, 1 barometer ready,
 2 compass ready, 3 GPS ready, 4 optical flow ready, 5 level calibration done, 6 / 7 compass XY / Z
 calibration done (normal 0xEF; bits 5–7 go to 0 while a calibration started with the sticks runs);
 bits 56–62 calibration progress; 63–69 battery (÷10 V); 70–71 **low battery: 1 warning, 2 return
@@ -290,6 +296,8 @@ USB chunks are at most 10240 bytes; each video frame starts with a 44-byte heade
 | Sport toggle from the app | no effect (remote button only) |
 | GPS-button hold from the app | attitude → GPS indoors without a fix: no change (expected); GPS → attitude untested |
 | Return home, missions in flight | protocol from the official app; need GPS outdoors |
+| Missions in flight (pilot, 2026-12-15) | follow the waypoints; stayed at the starting height (30 m with 50 m in the waypoints): our apps now climb first |
+| Heading | 8B yaw is counter-clockwise (official drawing code); our arrow was mirrored east-west until 1.6 |
 | Flights with app v1.2 (user, outdoors) | take off, land, sticks work; battery % dropped and moved in flight (voltage sag); after landing next to a building the motors did not start again (drone reported compass disturbed and low battery) |
 | Flight limits `68 1B 0A`, no-fly clear pulse | encoders checked against the official native code; not yet tried on the drone |
 

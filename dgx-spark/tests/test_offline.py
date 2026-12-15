@@ -226,10 +226,107 @@ def test_mission_distance():
         assert "limit is 6.00 km" in f.start_mission([north(5980)], 30, 10, 2)  # within 30 m of the limit
         assert f.start_mission([north(2000), north(5900)], 30, 10, 2) is None
         assert f.mission["state"] == "uploading" and f.mission["total"] == 2
-        assert f.start_mission([north(100)], 30, 4, 2) == "A mission is already uploading."
+        assert f.start_mission([north(100)], 30, 4, 2) == "A mission is already starting."
     finally:
         stop.set()
         link.connected = False
+
+
+def _video_frame(n, key):
+    """A video payload as the remote sends it: the 44-byte header, then an H.265 access unit (a VPS first on
+    keyframes, so the hub recognises the codec, then a slice)."""
+    au = (b"\x00\x00\x00\x01\x40\x01\x0c\x01\xff\xff" if key else b"") + b"\x00\x00\x00\x01\x26\x01" + bytes([n]) * 40
+    hdr = bytearray(44)
+    hdr[0:4] = b"\x00\x00\x01" + (b"\xa1" if key else b"\xa0")
+    struct.pack_into("<H", hdr, 10, n)
+    struct.pack_into("<i", hdr, 16, len(au))
+    struct.pack_into("<HH", hdr, 24, 720, 1280)
+    struct.pack_into("<I", hdr, 36, n * 33333)
+    return bytes(hdr) + au
+
+
+def test_flight_log_zip():
+    """Record: video frames (from the first keyframe) and telemetry on one clock, the pilot's photo and gimbal, then
+    one zip with all of it, which the window is told about."""
+    import csv
+    import io
+    import json
+    import tempfile
+    import zipfile
+    from pindad_gcs.video import VideoHub
+
+    folder = tempfile.mkdtemp(prefix="flightlog-test-")
+    saved = []
+
+    class _Media(_Stub):
+        def __init__(self):
+            self.folder = folder
+
+        def notify_saved(self, path, mime):
+            saved.append((path, mime))
+
+    link = Link(_Backend(), lambda m: None, VideoHub(lambda m: None), _Media())
+    link.connected = True
+    link.tel.relay_reply, link.tel.got_version = 2, True
+    link.tel.d["fc"] = "HF-SH-TEST"
+    f = link.flight
+
+    def pos(lat, lon, alt_dm):
+        return _frame(5, _msg(0x9D, struct.pack("<iihhBb", round(lon * 1e7), round(lat * 1e7), alt_dm, 40, 52, 0)))
+
+    # yaw -90.00: the drone's yaw turns counter-clockwise, so it faces east (heading 90)
+    att = _frame(5, _msg(0x8B, struct.pack("<hhh", 150, -320, -9000) + bytes(8)))
+    gimbal = _frame(5, _msg(0x9E, struct.pack("<hH", 90, 345) + bytes(6)))
+    link.on_bytes(_frame(3, _video_frame(1, True)) + pos(-6.9, 107.6, 300))  # before recording: not logged
+    assert f.command("record") is None and link.flightlog.active
+    link.on_bytes(_frame(3, _video_frame(2, False)))                       # no keyframe yet: not in the video
+    link.on_bytes(pos(-6.935, 107.650, 305) + att)
+    for n in range(3, 8):
+        link.on_bytes(_frame(3, _video_frame(n, n == 3)))
+        link.on_bytes(pos(-6.935 + n * 1e-5, 107.650, 305 + n) + gimbal)
+        time.sleep(0.01)
+    assert f.command("gimbalDown") is None and f.command("photo") is None
+    link.on_bytes(att)
+    assert f.command("record") is None and not link.flightlog.active
+    for _ in range(100):
+        if saved:
+            break
+        time.sleep(0.05)
+    assert saved and saved[0][1] == "application/zip", saved
+    path = saved[0][0]
+    assert path.startswith(os.path.join(folder, "Flights", "FLIGHT_")) and path.endswith(".zip"), path
+    assert not os.path.exists(path[:-4]), "the work folder stays only when the zip fails"
+    with zipfile.ZipFile(path) as z:
+        assert sorted(z.namelist()) == ["README.txt", "events.csv", "frames.csv", "meta.json", "telemetry.csv",
+                                        "video.h265"], z.namelist()
+        rows = lambda name: list(csv.DictReader(io.TextIOWrapper(z.open(name), encoding="utf-8")))  # noqa: E731
+        frames, tel, events = rows("frames.csv"), rows("telemetry.csv"), rows("events.csv")
+        video, meta = z.read("video.h265"), json.loads(z.read("meta.json"))
+    # The video: the five frames from the first keyframe on, back to back; frames.csv says where each one is.
+    assert [int(r["index"]) for r in frames] == [0, 1, 2, 3, 4] and frames[0]["key"] == "1", frames
+    assert [int(r["drone_us"]) for r in frames] == [n * 33333 for n in range(3, 8)]
+    offset = 0
+    for r in frames:
+        assert int(r["offset"]) == offset
+        offset += int(r["size"])
+    assert offset == len(video) and video.startswith(b"\x00\x00\x00\x01\x40\x01")
+    # Telemetry: the state after each message, on the frames' clock.
+    msgs = [r["msg"] for r in tel]
+    assert msgs.count("9D") == 6 and msgs.count("8B") == 2 and msgs.count("9E") == 5, msgs
+    last = [r for r in tel if r["msg"] == "9D"][-1]
+    assert (last["lat"], last["lon"], last["alt"], last["hs"]) == ("-6.9349300", "107.6500000", "31.2", "5.2"), last
+    a = [r for r in tel if r["msg"] == "8B"][0]
+    assert (a["roll"], a["pitch"], a["yaw"]) == ("1.50", "-3.20", "90.00"), a
+    assert [r for r in tel if r["msg"] == "9E"][0]["terrain"] == "345"
+    t_frame = [float(r["t"]) for r in frames]
+    t_9d = [float(r["t"]) for r in tel if r["msg"] == "9D"]
+    assert t_frame == sorted(t_frame) and t_frame[0] <= t_9d[1] <= t_frame[1], (t_frame, t_9d)
+    assert [e["event"] for e in events] == ["record_start", "gimbal", "photo", "record_stop"], events
+    assert events[1]["value"] == "9" and events[2]["value"] == "1"
+    v = meta["video"]
+    assert (meta["format"], v["file"], v["codec"], v["width"], v["height"], v["frames"], v["bytes"]) == \
+        ("pindad-flight-log", "video.h265", "h265", 1280, 720, 5, len(video)), meta
+    assert meta["drone"]["flight_controller"] == "HF-SH-TEST" and meta["telemetry"]["rows"] == len(tel)
 
 
 if __name__ == "__main__":

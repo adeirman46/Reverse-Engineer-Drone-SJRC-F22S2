@@ -104,6 +104,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
         link.pcVideo = prefs.getBoolean("pcVideo", false);
         link.flight.sticksEnabled = prefs.getBoolean("sticks", true);
         link.flight.stickPriority = prefs.getBoolean("stickPriority", false);
+        link.flightLog.enabled = prefs.getBoolean("flightLog", true);
         if (prefs.contains("limAlt")) {
             link.flight.savedLimits = new int[]{prefs.getInt("limAlt", 120), prefs.getInt("limDist", 1500),
                     prefs.getInt("limRth", 30)};
@@ -419,18 +420,31 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             return "";
         }
 
-        /** Opens the last saved photo or video in the phone's gallery app. */
+        /**
+         * Opens the last saved photo or video in the phone's gallery app; a flight log (zip) goes to the
+         * share sheet instead, to send it to the DGX Spark (Quick Share, Drive, a chat with yourself...).
+         */
         @JavascriptInterface
         public String openLast() {
             Media m = Link.get().media;
             if (m.lastUri.isEmpty()) return "Nothing saved yet.";
+            String uri = m.lastUri, mime = m.lastMime;
             ui.post(() -> {
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW)
-                            .setDataAndType(Uri.parse(m.lastUri), m.lastMime)
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                    if ("application/zip".equals(mime)) {
+                        Intent send = new Intent(Intent.ACTION_SEND)
+                                .setType(mime)
+                                .putExtra(Intent.EXTRA_STREAM, Uri.parse(uri))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivity(Intent.createChooser(send, "Send the flight log to the DGX Spark")
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } else {
+                        startActivity(new Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(Uri.parse(uri), mime)
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK));
+                    }
                 } catch (Exception e) {
-                    Link.get().log("Could not open the gallery: " + e.getMessage());
+                    Link.get().log("Could not open it: " + e.getMessage());
                 }
             });
             return "";
@@ -483,6 +497,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
             Telemetry.num(sb, "pcVideo", link.pcVideo ? 1 : 0);
             Telemetry.num(sb, "sticks", link.flight.sticksEnabled ? 1 : 0);
             Telemetry.num(sb, "stickPriority", link.flight.stickPriority ? 1 : 0);
+            Telemetry.num(sb, "flightLog", link.flightLog.enabled ? 1 : 0);
             Telemetry.num(sb, "port", Link.PORT);
             Telemetry.str(sb, "addresses", phoneAddresses());
             Telemetry.str(sb, "version", version);
@@ -515,6 +530,13 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback {
                 case "stickPriority":
                     link.flight.stickPriority = on;
                     prefs.edit().putBoolean("stickPriority", on).apply();
+                    break;
+                case "flightLog":  // Record: the video only, or also the flight log for maps
+                    link.flightLog.enabled = on;
+                    prefs.edit().putBoolean("flightLog", on).apply();
+                    if (!on) link.flightLog.stop();  // during a recording: what was logged is still saved
+                    link.log(on ? "Flight log ON: each recording also logs position, height and attitude for maps."
+                            : "Flight log OFF: recordings are the video only.");
                     break;
                 case "pcControl":
                     if (link.allowPcCommands != on) {

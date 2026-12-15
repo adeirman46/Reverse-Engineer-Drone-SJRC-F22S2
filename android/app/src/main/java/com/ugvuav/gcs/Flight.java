@@ -44,7 +44,7 @@ final class Flight {
     private boolean autoLimitsPending;
 
     // waypoint mission
-    volatile String missionState = "idle";  // idle, uploading, running, failed, cancelled
+    volatile String missionState = "idle";  // idle, climbing, uploading, running, failed, cancelled
     volatile String missionMessage = "";
     volatile int missionTotal, missionAcked;
     private double[][] missionPoints;
@@ -52,6 +52,23 @@ final class Flight {
     private int missionSpeed, missionHover, missionStep;
     private long stepStart, lastSend;
     private boolean sawPointFlight;
+
+    // Mission altitude. The drone flies its waypoints at the height it has when the mission starts: the official app
+    // always sends the current height in the waypoints, and with 50 m in them the drone stayed at 30 m (pilot,
+    // 2026-12-15). So before the upload the app takes the drone to the mission's altitude itself, with the throttle
+    // stick (the drone holds its position in GPS mode meanwhile). The stick sets a climb rate, so a PD loop: P on the
+    // height still to go, D on the measured vertical speed (brakes before the target, as the telemetry and the drone
+    // lag); no I-term, the climb rate already integrates into height. Same as dgx-spark/pindad_gcs/flight.py.
+    static final double CLIMB_TOL_M = 0.8;        // close enough: the barometer reads 0.1 m steps and wanders a little
+    static final long CLIMB_SETTLE_MS = 1000;     // held this long inside the tolerance: at the altitude
+    static final double CLIMB_KP = 0.1;           // stick per metre still to go
+    static final double CLIMB_KD = 0.1;           // stick per m/s of vertical speed
+    static final double CLIMB_MIN_STICK = 0.2;    // past the stick's dead band (0.45 is about 1 m/s on this drone)
+    static final double CLIMB_MAX_UP = 0.6, CLIMB_MAX_DOWN = 0.45;  // about 1.5 m/s up, 1 m/s down
+    static final long CLIMB_STALL_MS = 8000;      // no metre of progress for this long while pushing: it does not move
+    private volatile float climbStick = Float.NaN;  // throttle while a mission climbs to its altitude, NaN = not
+    private long climbStart, climbBestAt, climbInsideSince, climbLimitSince;
+    private double climbBest;
 
     // camera
     volatile boolean recording;
@@ -94,7 +111,11 @@ final class Flight {
             else next = SystemClock.uptimeMillis();
         }
         handshake = "idle";
-        if ("uploading".equals(missionState)) failMission("The remote was disconnected.");
+        climbStick = Float.NaN;
+        if ("climbing".equals(missionState) || "uploading".equals(missionState)) {
+            failMission("The remote was disconnected.");
+        }
+        link.flightLog.stop();
         recording = false;
         link.media.stopRecording();  // keep what was recorded so far
     }
@@ -139,6 +160,10 @@ final class Flight {
             // follow turns the drone through rocker4 this way); with only ctrlPanel nothing moved.
             if (sticksEnabled && now - sticksAt < 400) {
                 for (int i = 0; i < 4; i++) c[STICK_ROCKER[i]] = rocker(sticks[i]);
+                c[Protocol.CTRL_PANEL] = 1;
+                c[Protocol.VISION_FOLLOW] = 1;
+            } else if (!Float.isNaN(climbStick)) {  // a mission going to its altitude (climbTick)
+                for (int i = 0; i < 4; i++) c[STICK_ROCKER[i]] = rocker(i == 1 ? climbStick : 0);
                 c[Protocol.CTRL_PANEL] = 1;
                 c[Protocol.VISION_FOLLOW] = 1;
             }
@@ -283,13 +308,16 @@ final class Flight {
                 synchronized (this) { control[Protocol.ROCKER4] = 128; }
                 hold(Protocol.GO_HOME, 1, 1000);
                 return ok("Return to home");
-            case "cancel":
+            case "cancel": {
                 hold(Protocol.CANCEL, 1, 1000);
-                if ("uploading".equals(missionState) || "running".equals(missionState)) {
+                String ms = missionState;
+                if ("climbing".equals(ms) || "uploading".equals(ms) || "running".equals(ms)) {
+                    climbStick = Float.NaN;
                     missionState = "cancelled";
                     missionMessage = "Mission cancelled.";
                 }
                 return ok("Cancel automatic flight");
+            }
             case "modeToggle":
                 // The remote's GPS button held for 3 s switches GPS <-> attitude (altitude hold) mode.
                 // The official app sends this button bit as its "cancel" (1 s press); held 3.5 s here.
@@ -308,6 +336,7 @@ final class Flight {
                 gimbalTarget = Math.max(0, Math.min(Protocol.GIMBAL_MAX, base + step));
                 gimbalSentAt = now;
                 link.sendDrone(Protocol.gimbalPosition(gimbalTarget));
+                link.flightLog.event("gimbal", String.valueOf(gimbalTarget));
                 return null;
             }
             case "gimbalStop":
@@ -336,22 +365,26 @@ final class Flight {
                 return ok("Find drone (beep)");
             case "photo":
                 link.sendDrone(Protocol.camera(Protocol.CAM_PHOTO, photoSeq & 0xFF));
+                link.flightLog.event("photo", String.valueOf(photoSeq));  // where and when, for the SD card's photo
                 photoSeq = photoSeq >= 255 ? 1 : photoSeq + 1;
                 return null;
             case "record":
-                // Both: the drone records full quality to its SD card, the phone saves the live
-                // stream into the gallery (Movies/Pindad UGV-UAV).
+                // Three recordings at once: the drone records full quality to its SD card, the phone saves
+                // the live stream into the gallery (Movies/Pindad UGV-UAV), and the flight log (the live
+                // stream with position, height and attitude) is zipped for mapping/map.sh (FlightLog).
                 if (recording) {
                     link.sendDrone(Protocol.camera(Protocol.CAM_RECORD_STOP));
                     recording = false;
                     link.media.stopRecording();
+                    link.flightLog.stop();
                     link.log("Recording stopped.");
                 } else {
                     link.sendDrone(Protocol.camera(Protocol.CAM_RECORD_START));
                     recording = true;
                     recordStart = SystemClock.uptimeMillis();
                     link.media.startRecording();
-                    link.log("Recording started: drone SD card and phone gallery.");
+                    link.flightLog.start();
+                    link.log("Recording started: drone SD card, phone gallery and flight log.");
                 }
                 return null;
             default:
@@ -384,7 +417,9 @@ final class Flight {
         }
         if (speed < 1 || speed > 10) return "Speed must be 1 to 10 m/s.";
         if (hover < 0 || hover > 60) return "Hover time must be 0 to 60 s.";
-        if ("uploading".equals(missionState)) return "A mission is already uploading.";
+        if ("climbing".equals(missionState) || "uploading".equals(missionState)) {
+            return "A mission is already starting.";
+        }
         // The drone measures its distance limit from home (the take-off point).
         int maxDist = missionDistanceLimit();
         boolean fromHome = tel.hasHome;
@@ -405,19 +440,112 @@ final class Flight {
         missionStep = 0;
         missionTotal = points.length;
         missionAcked = 0;
-        missionMessage = "Uploading waypoints...";
         tel.waypointAck = -1;
-        stepStart = SystemClock.uptimeMillis();
+        long now = SystemClock.uptimeMillis();
+        stepStart = now;
         lastSend = 0;
         sawPointFlight = false;
-        missionState = "uploading";
-        link.log(String.format(Locale.US, "Mission: uploading %d waypoints at %.0f m, %d m/s.",
-                points.length, altM, speed));
+        double alt = tel.alt;
+        if (Math.abs(altM - alt) > CLIMB_TOL_M) {
+            climbStart = climbBestAt = now;
+            climbBest = Math.abs(altM - alt);
+            climbInsideSince = climbLimitSince = 0;
+            missionMessage = climbMessage(altM, alt);
+            missionState = "climbing";
+            link.log(String.format(Locale.US, "Mission: %d waypoints at %.0f m, %d m/s. First %s from %.1f m to %.0f m.",
+                    points.length, altM, speed, altM > alt ? "climbing" : "descending", alt, altM));
+        } else {
+            missionMessage = "Uploading waypoints...";
+            missionState = "uploading";
+            link.log(String.format(Locale.US, "Mission: uploading %d waypoints at %.0f m, %d m/s.",
+                    points.length, altM, speed));
+        }
         return null;
+    }
+
+    private static String climbMessage(double target, double alt) {
+        return String.format(Locale.US, "%s to %.0f m (now %.1f m)...", target > alt ? "Climbing" : "Descending",
+                target, alt);
+    }
+
+    private boolean pilotSticksActive(long now) {
+        if (!sticksEnabled || now - sticksAt >= 400) return false;
+        for (float v : sticks) if (Math.abs(v) > 0.05f) return true;
+        return false;
+    }
+
+    /** The mission's first step: up (or down) to its altitude with the throttle stick, then the upload. */
+    private void climbTick(long now) {
+        String why = null;
+        if (!tel.fresh()) why = "No live data from the drone: the climb stopped.";
+        else if (tel.armed != 2) why = "The drone is not flying any more.";
+        else if (tel.indoor == 1) why = "The drone left GPS mode.";
+        else if (tel.flyMode == 1 || tel.lowBat >= 2) why = "The drone is returning home or landing on its own (battery?).";
+        else if (link.allowPcCommands) why = "PC control is on (Settings).";
+        else if (pilotSticksActive(now)) why = "You took over with the sticks: mission stopped.";
+        if (why != null) {
+            failMission(why);
+            return;
+        }
+        if (sticksEnabled && now - sticksAt < 400) climbBestAt = now;  // the pilot's centred sticks win: paused
+        double alt = tel.alt, err = missionAlt - alt;
+        if (Math.abs(err) <= CLIMB_TOL_M) {
+            climbStick = 0;  // the drone holds this height by itself
+            if (climbInsideSince == 0) {
+                climbInsideSince = now;
+            } else if (now - climbInsideSince >= CLIMB_SETTLE_MS) {
+                climbStick = Float.NaN;
+                stepStart = now;
+                lastSend = 0;
+                missionMessage = String.format(Locale.US, "At %.1f m. Uploading waypoints...", alt);
+                missionState = "uploading";
+                link.log(String.format(Locale.US, "Mission: at %.1f m after %d s; uploading the waypoints.", alt,
+                        (now - climbStart) / 1000));
+            }
+            return;
+        }
+        climbInsideSince = 0;
+        // The drone reports its height limit while we push up (9C bit 64): it will not climb any further.
+        if (err > 0 && tel.heightLimit == 1) {
+            if (climbLimitSince == 0) {
+                climbLimitSince = now;
+            } else if (now - climbLimitSince > 1000) {
+                failMission(String.format(Locale.US, "The drone stopped at its maximum altitude (%.0f m). Raise Max"
+                        + " altitude in Settings › Flight limits, or plan the mission lower.", alt));
+                return;
+            }
+        } else {
+            climbLimitSince = 0;
+        }
+        if (Math.abs(err) < climbBest - 1.0) {  // a metre closer: progress
+            climbBest = Math.abs(err);
+            climbBestAt = now;
+        } else if (now - climbBestAt > CLIMB_STALL_MS) {
+            String hint = "";
+            if (err > 0) {
+                hint = tel.limAt != 0 && tel.limAlt > 0 ? " Its maximum altitude is " + tel.limAlt + " m."
+                        : " Its maximum altitude may be lower (beginner mode: 30 m): set it in Settings › Flight limits.";
+            }
+            failMission(String.format(Locale.US, "The drone did not %s: it stayed at %.0f m for %d s.%s",
+                    err > 0 ? "climb" : "descend", alt, CLIMB_STALL_MS / 1000, hint));
+            return;
+        }
+        double u = CLIMB_KP * err - CLIMB_KD * tel.vs;
+        if (u * err > 0) u = Math.copySign(Math.max(Math.abs(u), CLIMB_MIN_STICK), u);  // past the dead band
+        // (else it is already moving fast towards the target: the small or reverse stick brakes)
+        climbStick = (float) Math.max(-CLIMB_MAX_DOWN, Math.min(CLIMB_MAX_UP, u));
+        missionMessage = climbMessage(missionAlt, alt);
     }
 
     private void missionTick(long now) {
         String state = missionState;
+        if (!"climbing".equals(state)) climbStick = Float.NaN;
+        if ("climbing".equals(state)) {
+            synchronized (this) {
+                if ("climbing".equals(missionState)) climbTick(now);
+            }
+            return;
+        }
         if ("running".equals(state)) {
             if (tel.flyMode == 4) sawPointFlight = true;
             else if (sawPointFlight) {
@@ -459,13 +587,14 @@ final class Flight {
     }
 
     private void failMission(String why) {
+        climbStick = Float.NaN;
         missionState = "failed";
         missionMessage = why;
         link.log("Mission: " + why);
     }
 
     synchronized void clearMission() {
-        if (!"uploading".equals(missionState)) {
+        if (!"climbing".equals(missionState) && !"uploading".equals(missionState)) {
             missionState = "idle";
             missionMessage = "";
         }
@@ -552,6 +681,7 @@ final class Flight {
         sb.append("},\"cam\":{");
         Telemetry.num(sb, "rec", recording ? 1 : 0);
         Telemetry.num(sb, "recS", recording ? (SystemClock.uptimeMillis() - recordStart) / 1000.0 : 0);
+        Telemetry.num(sb, "log", link.flightLog.isActive() ? 1 : 0);
         sb.setLength(sb.length() - 1);
         sb.append("},\"limits\":{");
         Telemetry.str(sb, "state", limitsState);

@@ -8,7 +8,8 @@
     python3 -m pindad_gcs --swarm sim                         # the same with two simulated drones
 Options: --headless (no window: link + RTSP + MAVLink only), --mavlink udpout:GCS_IP:14550,
 --rtsp-port 8554 --rtsp-path /drone, --fullscreen, --limits ALT,DIST,RTH (drone flight limits in metres,
-kept in the settings file and re-sent after every connection; also set from the window's Settings).
+kept in the settings file and re-sent after every connection; also set from the window's Settings),
+--no-flight-log (record the video only, without the position/attitude log and its zip for mapping/map.sh).
 """
 import argparse
 import json
@@ -64,6 +65,16 @@ class Log:
             return "\n".join(self.lines) + "\n"
 
 
+def finish_recordings(links):
+    """On the way out (window closed, Ctrl+C): a recording still running is stopped properly, so its MP4 is
+    playable and its flight log zipped, instead of left half-written."""
+    for link in links:
+        if link.flight.recording:
+            link.log("Closing: stopping the recording.")
+            link.flight.stop_recording(send=link.connected)
+        link.flightlog.wait(30)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="pindad_gcs", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -84,6 +95,9 @@ def main(argv=None):
                          "the two ESP32-P4 bridges (192.168.50.2 and .4); 'sim' for two simulated drones")
     ap.add_argument("--start-view", choices=("swarm", "fly"), default="swarm",
                     help="with --swarm: open on the Swarm view (default) or on drone 1's cockpit")
+    ap.add_argument("--no-flight-log", action="store_true",
+                    help="record the video only: no flight log (position, height and attitude with the video, zipped "
+                         "in MEDIA_DIR/Flights for mapping/map.sh)")
     ap.add_argument("--screenshot", default="", help=argparse.SUPPRESS)
     ap.add_argument("--ui-js", default="", help=argparse.SUPPRESS)  # tests: JavaScript run in the window after 3 s
     ap.add_argument("--screenshot-after", type=float, default=6, help=argparse.SUPPRESS)
@@ -114,6 +128,8 @@ def main(argv=None):
         else:
             log("RTSP server not available on this computer (it needs GStreamer).")
     link = Link(make_backend(args.link), log, hub, media)
+    # The flight log: Settings › Flight log with each video (kept in the settings file); --no-flight-log: off this time.
+    link.flightlog.enabled = not args.no_flight_log and load_settings().get("flight_log", True) is not False
     if args.limits:
         try:
             lim = [int(v) for v in args.limits.split(",")]
@@ -143,6 +159,7 @@ def main(argv=None):
                 log(f"link={'up' if link.connected else 'down'} video={hub.state()['fps']}fps "
                     f"armed={d['armed']} alt={d['alt']:.1f}m bat={d['batPct']}% gps={d['gpsNum']}")
         except KeyboardInterrupt:
+            finish_recordings([link])
             return 0
     from .ui import run_ui
     return run_ui(ctx)
@@ -203,6 +220,7 @@ def run_swarm(args, ap):
             hub.add(rtsp)
             dlog(f"RTSP: rtsp://THIS_COMPUTER:{rtsp_port}{args.rtsp_path}")
         link = Link(make_backend(spec), dlog, hub, media)
+        link.flightlog.enabled = not args.no_flight_log and settings.get("flight_log", True) is not False
         if isinstance(lim, list) and len(lim) == 3:
             link.flight.saved_limits = tuple(int(v) for v in lim)
         dargs = argparse.Namespace(**vars(args))

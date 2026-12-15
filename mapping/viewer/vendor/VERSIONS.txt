@@ -1,0 +1,3 @@
+three.js 0.187.0 (npm "three", MIT): build/three.module.js, three.core.js; examples/jsm/controls/OrbitControls.js, postprocessing/Pass.js
+Spark 2.4.0 (npm "@sparkjsdev/spark", MIT, World Labs): dist/spark.module.min.js
+Downloaded from registry.npmjs.org on 2026-12-15, unchanged.

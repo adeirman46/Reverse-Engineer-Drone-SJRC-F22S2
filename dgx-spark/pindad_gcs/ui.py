@@ -78,7 +78,8 @@ class Bridge(QObject):
             "alert": flight.alert,
             "blockers": tel.blockers(),
             "cam": {"rec": int(flight.recording),
-                    "recS": time.monotonic() - flight.record_start if flight.recording else 0},
+                    "recS": time.monotonic() - flight.record_start if flight.recording else 0,
+                    "log": int(link.flightlog.active)},
             "handshake": flight.handshake,
             "media": c["media"].state(),
             "video": c["hub"].state(),
@@ -167,6 +168,7 @@ class Bridge(QObject):
                  if self.ctx["rtsp"] else "RTSP off")
         return json.dumps({"video": int(link.video_enabled), "fill": 0, "pcControl": 0 if link.flight.enabled else 1,
                            "pcVideo": 0, "sticks": int(link.flight.sticks_enabled), "stickPriority": 0, "port": 0,
+                           "flightLog": int(link.flightlog.enabled),
                            "addresses": f"{addr}  ·  {where}",
                            "version": f"{__version__} ({platform.system()} ground station, {QT})"})
 
@@ -191,6 +193,15 @@ class Bridge(QObject):
             link.flight.sticks_enabled = on
         elif key == "pcControl":
             link.flight.enabled = not on
+        elif key == "flightLog":  # Record: the video only, or also the flight log for mapping/map.sh (every drone)
+            for c in self.ctxs:
+                c["link"].flightlog.enabled = on
+                if not on:
+                    c["link"].flightlog.stop()  # during a recording: what was logged is still zipped
+            from .app import save_settings
+            save_settings({"flight_log": on})
+            link.log("Flight log " + ("ON: each recording also logs position, height and attitude for maps."
+                                      if on else "OFF: recordings are the video only."))
 
     @Slot(result=str)
     def snapshot(self):
@@ -201,6 +212,8 @@ class Bridge(QObject):
         path = self.ctx["media"].last_path
         if not path:
             return "Nothing saved yet."
+        if path.endswith(".zip"):  # the flight log: its folder (Flights), where mapping/map.sh takes it from
+            path = os.path.dirname(path)
         try:
             if sys.platform == "win32":
                 os.startfile(path)  # the program Windows uses for photos and videos
@@ -267,9 +280,15 @@ def link_label(spec):
     return spec[6:].rsplit(":", 1)[0] if spec.startswith("tcp://") else spec
 
 
+def _finish_on_quit(app, ctxs):
+    from .app import finish_recordings
+    app.aboutToQuit.connect(lambda: finish_recordings([c["link"] for c in ctxs]))
+
+
 def run_ui(ctx):
     args = ctx["args"]
     app = QApplication.instance() or QApplication([])
+    _finish_on_quit(app, [ctx])
     # With one window per drone, the title says which bridge (drone) this one flies.
     view = make_cockpit(ctx, f"Pindad UGV - UAV  ({link_label(args.link)})")
     view.resize(1280, 720)
@@ -289,6 +308,7 @@ def run_swarm_ui(ctxs, swarm):
     """One cockpit window for both drones: a Drone 1 / Drone 2 switch in the toolbar and the Swarm view."""
     args = ctxs[0]["args"]
     app = QApplication.instance() or QApplication([])
+    _finish_on_quit(app, ctxs)
     names = " + ".join(f"{c['name']} {link_label(c['spec'])}" for c in ctxs)
     view = make_cockpit(ctxs[0], f"Pindad UGV - UAV  ·  Swarm: {names}", fleet=ctxs, swarm=swarm,
                         query="" if args.start_view == "fly" else "view=swarm")

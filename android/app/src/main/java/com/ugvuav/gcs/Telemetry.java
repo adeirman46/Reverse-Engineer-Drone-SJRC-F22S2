@@ -21,6 +21,8 @@ final class Telemetry {
     Telemetry(Link link) { this.link = link; }
 
     volatile long lastAny, last8B, last9D;  // SystemClock.uptimeMillis()
+    /** Told about each message after it is decoded (the flight log for maps); set by Link. */
+    volatile FlightLog flightLog;
     final long[] counts = new long[256];
 
     // 8B: attitude and status (~20 Hz)
@@ -161,12 +163,14 @@ final class Telemetry {
             case 0xBE: fcLog = ascii(p, p.length); break;
             default: break;
         }
+        FlightLog fl = flightLog;
+        if (fl != null) fl.onTelemetry(id);
     }
 
     private void decode8B(byte[] p, long now) {
         roll = Protocol.s16(p, 0) / 100.0;
         pitch = Protocol.s16(p, 2) / 100.0;
-        yaw = Protocol.s16(p, 4) / 100.0;
+        yaw = heading(Protocol.s16(p, 4));
         sensors = p[6] & 0xFF;  // InsInitOk BaroInitOk MagInitOk GpsInitOk FlowInitOk InsCalib MagXYCalib MagZCalib
         calibProgress = Protocol.bits(p, 56, 7);
         batV8B = Protocol.bits(p, 63, 7) / 10.0;
@@ -202,6 +206,15 @@ final class Telemetry {
         if (a != 0 && !hasHome && hasFix && gpsFine == 1) setHome();
         armed = a;
         last8B = now;
+    }
+
+    /**
+     * The drone's 8B yaw turns counter-clockwise: the official app draws its drone at minus the yaw (CustomMapView,
+     * DroneAngleView). Kept here as a compass heading, 0-360 degrees clockwise from north.
+     */
+    static double heading(int raw) {
+        double h = (-raw / 100.0) % 360;
+        return h < 0 ? h + 360 : h + 0.0;  // + 0.0: no -0
     }
 
     private void setHome() {

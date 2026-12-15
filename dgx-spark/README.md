@@ -77,6 +77,7 @@ With Python directly, from this folder (`dgx-spark`):
 | `--no-rtsp` | | no RTSP server |
 | `--mavlink URL` | off | e.g. `udpout:IP:14550` (send to a ground station) or `udpin:0.0.0.0:14550` |
 | `--media-dir` | `~/Pindad UGV-UAV` | photos (`Pictures/`) and recordings (`Videos/`, MP4) |
+| `--no-flight-log` | | record the video only, without the flight log for the map (below) |
 | `--headless`, `--fullscreen` | | no window / full-screen window |
 | `--swarm [LINK1 LINK2]` | | two drones in one window: Drone 1 / Drone 2 switch and the Swarm view; default the two ESP32-P4 bridges, `sim` for two simulated drones |
 | `--start-view` | `swarm` | with `--swarm`: open on the Swarm view or on drone 1's cockpit (`fly`) |
@@ -100,6 +101,37 @@ drone the cockpit shows and flies; the **Swarm** button (next to Plan) opens the
   critically low battery, flight control switched off, the pilot moving a drone's sticks in the cockpit.
 - Messages from the drone the cockpit does not show (why its motors did not start...) appear as well.
 - Tested with simulated drones (`tests/test_swarm.py`, `--swarm sim`); not yet flown.
+
+## Flight log for the map
+
+**Record** records three things at once: the drone's SD card (full quality), the live stream as an MP4 in `Videos/`,
+and the **flight log**: the live stream frame by frame with the drone's position, height, attitude and gimbal on the
+same clock. The time next to the record button shows **· LOG** while it records. When the recording stops, the log
+is packed into one zip and the window says **Flight log saved for the map**:
+
+```
+~/Pindad UGV-UAV/Flights/FLIGHT_20261215_101500.zip        (two drones: ~/Pindad UGV-UAV/Drone 1/Flights/...)
+    video.h265      the live stream as it arrived (raw H.265, not re-encoded)
+    frames.csv      each frame: when it arrived, where it is in video.h265, the camera's own frame clock
+    telemetry.csv   each position (10 Hz), attitude (20 Hz) and gimbal (10 Hz) message, with the drone's state
+    events.csv      record start / stop, photos, gimbal moves
+    meta.json       the drone, the start time, home, the video's size; README.txt explains every column
+```
+
+[`../mapping`](../mapping/) makes a map for the UGV from it on the DGX Spark: `../mapping/map.sh --latest`. About
+26 MB a minute. While recording, the files are flushed every second into `Flights/FLIGHT_.../`; after a crash that
+folder can be mapped as it is. **Settings › Flight log with each video** switches it off or on (kept in
+`~/.config/pindad-gcs/settings.json`, for every drone of the window); `--no-flight-log` switches it off for one run.
+
+## Mission altitude and heading
+
+The drone flies its waypoints at the height it has when the mission starts (the official app always sends the
+current height; with 50 m in the waypoints it stayed at 30 m). So a mission first climbs or descends to its planned
+altitude with the throttle stick (`Flight._climb_tick`: P on the height still to go, D on the vertical speed; about
+1.5 m/s up at most, 1 m/s down; the drone holds its position in GPS mode), then uploads the waypoints and starts.
+It stops with the reason when the drone does not climb for 8 s or reports its height limit (raise Max altitude in
+Settings › Flight limits), when the pilot moves the sticks, on Stop, and when the drone leaves GPS mode or turns home.
+The heading shown and logged is the compass heading: the drone's 8B yaw turns counter-clockwise.
 
 ## Watching the video
 
@@ -137,6 +169,7 @@ journalctl -u pindad-gcs -f
 | Cockpit window (PySide6) | runs with recorded drone data (telemetry, warnings, map, sticks) |
 | Phone app as the bridge | same link the PC test tools use on the real drone |
 | Battery estimate, take-off reasons, flight limits, no-fly clear, long missions | same logic as the Android app 1.4; offline tests with recorded and simulated data |
+| Mission climb to its altitude, heading | same logic as the Android app 1.6; `tests/test_mission.py` with the simulated drone (which, like the real one, keeps its height in a mission and stops at its max altitude); to verify in flight |
 | ESP32-P4 and Teensy 4.1 bridges with the remote | video at about 440 KB/s and telemetry through both; take-off and landing from the window (ESP32-P4), take-off (Teensy) |
 | On-screen video decoding | H.265 1280x720 from the bridges (run-gui.sh adds the decoder) |
 | MAVLink with QGroundControl | not yet tested |
@@ -149,6 +182,7 @@ journalctl -u pindad-gcs -f
 | `pindad_gcs/link.py` | frame parser, backends (tcp with auto-discovery, gadget, replay) |
 | `pindad_gcs/protocol.py`, `telemetry.py`, `flight.py`, `battery.py` | ports of the Android app's `Protocol`, `Telemetry`, `Flight`, `BatteryEstimator` |
 | `pindad_gcs/video.py` | frame assembly, RTSP server, preview, photo and MP4 recording (GStreamer; PyAV on Windows, or with `PINDAD_VIDEO=av`) |
+| `pindad_gcs/flightlog.py` | the flight log for the map: video frames and telemetry on one clock, zipped when the recording stops |
 | `pindad_gcs/mavlink_bridge.py` | MAVLink telemetry and commands (pymavlink) |
 | `pindad_gcs/ui.py`, `qt_shim.js` | Qt window running the shared interface from `android/app/src/main/assets/ui` |
 | `pindad_gcs/swarm.py` | two drones together: direction, start / stop, safety checks (the Swarm view) |
@@ -158,4 +192,5 @@ journalctl -u pindad-gcs -f
 | `install-launchers.sh`, `launchers/` | desktop icons for the two drones (`--remove` takes them away) |
 | `systemd/pindad-gcs.service` | start at boot |
 | `tests/test_swarm.py` | swarm tests with two simulated drones (about 40 s): `python3 tests/test_swarm.py` |
-| `tests/test_offline.py` | offline tests (limits message, battery estimate, flight logic and mission distance checks with made-up telemetry): `python3 tests/test_offline.py` |
+| `tests/test_mission.py` | mission altitude (climb, descend, max altitude, take-over, Stop) and heading with a simulated drone (about 60 s): `python3 tests/test_mission.py` |
+| `tests/test_offline.py` | offline tests (limits message, battery estimate, flight logic and mission distance checks with made-up telemetry, the flight log's zip): `python3 tests/test_offline.py` |

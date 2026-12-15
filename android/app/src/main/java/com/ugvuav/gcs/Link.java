@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.ParcelFileDescriptor;
 
 import java.io.DataInputStream;
+import java.io.File;
 import java.io.FileDescriptor;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -60,6 +61,14 @@ public final class Link {
     final Flight flight = new Flight(this, telemetry);
     final Media media = new Media(this);
     final VideoDecoder video = new VideoDecoder(this);
+    /** The flight log for maps: written while a video records, zipped into Download/Pindad UGV-UAV/Flights. */
+    final FlightLog flightLog = new FlightLog(telemetry, new FlightLog.Host() {
+        @Override
+        public void log(String s) { Link.this.log(s); }
+
+        @Override
+        public boolean publish(File zip) { return media.saveFlightLog(zip); }
+    });
 
     public volatile boolean videoEnabled = true;
     public volatile boolean allowPcCommands = false;
@@ -87,7 +96,9 @@ public final class Link {
     private volatile Socket pc;
     private final ArrayBlockingQueue<byte[]> pcQueue = new ArrayBlockingQueue<>(512);
 
-    private Link() {}
+    private Link() {
+        telemetry.flightLog = flightLog;
+    }
 
     public boolean isConnected() { return connected; }
     Context context() { return app; }
@@ -98,6 +109,16 @@ public final class Link {
         if (app != null) return;
         app = context.getApplicationContext();
         usb = (UsbManager) app.getSystemService(Context.USB_SERVICE);
+        String version = "";
+        try {
+            version = app.getPackageManager().getPackageInfo(app.getPackageName(), 0).versionName;
+        } catch (Exception ignored) {
+            // only for meta.json
+        }
+        File own = app.getExternalFilesDir(null);
+        flightLog.setFolder(new File(own != null ? own : app.getFilesDir(), "flights"), "Pindad UGV-UAV " + version
+                + " (Android " + Build.VERSION.RELEASE + ", " + Build.MANUFACTURER + " " + Build.MODEL + ")");
+        startThread("flightlog-recover", flightLog::recover);  // logs cut short last time (app closed while recording)
         IntentFilter filter = new IntentFilter(ACTION_PERMISSION);
         filter.addAction(UsbManager.ACTION_USB_ACCESSORY_DETACHED);
         BroadcastReceiver receiver = new BroadcastReceiver() {

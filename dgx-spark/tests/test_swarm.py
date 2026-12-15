@@ -144,7 +144,8 @@ def test_window_commands():
     from pindad_gcs import ui
     ctxs = [{"link": ln, "name": f"Drone {i + 1}", "spec": f"sim:{i + 1}", "log": type("L", (), {"version": 0})(),
              "media": type("M", (), {"state": lambda self: {}})(), "hub": type("H", (), {"state": lambda self: {}})(),
-             "preview": None, "args": type("A", (), {"preview_port": 8081 + i})()} for i, ln in enumerate(links)]
+             "preview": None, "rtsp": None, "args": type("A", (), {"preview_port": 8081 + i})()}
+            for i, ln in enumerate(links)]
     br = ui.Bridge(ctxs[0], ctxs, sw)
     assert br.swarm("dir", json.dumps("left")) == "" and sw.dir == "left"
     assert "No live data" in br.swarm("start", "")  # links not started: refused with the reason
@@ -152,6 +153,19 @@ def test_window_commands():
     assert s0["fleet"]["active"] == 0 and s0["swarm"]["dir"] == "left"
     br.set("drone", "1")
     assert br.active == 1 and br.ctx is ctxs[1] and json.loads(br.state_json())["fleet"]["active"] == 1
+    # Settings › Flight log with each video: both drones, kept in the settings file (a temporary one here)
+    import tempfile
+    from pindad_gcs import app
+    keep, app.SETTINGS_FILE = app.SETTINGS_FILE, os.path.join(tempfile.mkdtemp(), "settings.json")
+    try:
+        assert json.loads(br.settings())["flightLog"] == 1
+        br.set("flightLog", "0")
+        assert not any(ln.flightlog.enabled for ln in links) and json.loads(br.settings())["flightLog"] == 0
+        assert app.load_settings()["flight_log"] is False
+        br.set("flightLog", "1")
+        assert all(ln.flightlog.enabled for ln in links) and app.load_settings()["flight_log"] is True
+    finally:
+        app.SETTINGS_FILE = keep
 
 
 if __name__ == "__main__":

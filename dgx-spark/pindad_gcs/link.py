@@ -22,6 +22,7 @@ from collections import Counter
 
 from . import protocol as P
 from .flight import Flight
+from .flightlog import FlightLog
 from .telemetry import Telemetry
 
 
@@ -64,6 +65,14 @@ class Link:
         self.frames = Counter()
         self.video_enabled = True
         self.tel = Telemetry(log)
+        # The flight log for the map: telemetry and video frames on one clock while a video records, then one zip
+        # in <media folder>/Flights. It needs the media folder; without one (tests) it never starts.
+        self.flightlog = FlightLog(getattr(media, "folder", None), log, source=backend)
+        self.flightlog.attach(self.tel)
+        if hasattr(video, "add"):
+            video.add(self.flightlog)
+        if hasattr(media, "notify_saved"):
+            self.flightlog.on_saved = lambda path: media.notify_saved(path, "application/zip")
         self.flight = Flight(self, self.tel, log)
         self.parser = FrameParser(self._on_frame)
         self._seq = 0

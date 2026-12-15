@@ -88,6 +88,7 @@ final class VideoDecoder {
             framesIn++;
             lastFrameAt = SystemClock.uptimeMillis();
             link.media.onFrame(f, key, pts, w, h);
+            link.flightLog.onFrame(f, key, pts, w, h);
             enqueue(new Frame(f, key, pts, w, h));
             p = m + HEADER + plen;
         }

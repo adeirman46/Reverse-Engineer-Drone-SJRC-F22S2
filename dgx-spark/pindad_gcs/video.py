@@ -514,5 +514,9 @@ class Media:
         self.last_path, self.last_mime, self.last_at = path, mime, int(time.monotonic() * 1000)
         self.log(f"Saved: {path}")
 
+    def notify_saved(self, path, mime):
+        """Something else saved a file for the pilot (the flight log's zip): the window shows its "saved" chip."""
+        self.last_path, self.last_mime, self.last_at = path, mime, int(time.monotonic() * 1000)
+
     def state(self):
         return {"uri": self.last_path, "mime": self.last_mime, "at": self.last_at, "rec": 1 if self.rec else 0}

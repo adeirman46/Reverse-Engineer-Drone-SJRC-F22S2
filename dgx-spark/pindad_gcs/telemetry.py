@@ -44,6 +44,9 @@ class Telemetry:
         self.last_flight_s = 0.0
         self.battery = BatteryEstimator()  # steady percentage (the drone's own number sags in flight)
         self.lim = None  # flight limits the drone confirmed (AB / 9A): {"alt", "dist", "rth", "at"}
+        # Called after each decoded message as listener(id, arrival time, state), outside the lock: the flight log
+        # (flightlog.FlightLog.on_telemetry) writes the position, attitude and gimbal down with the video.
+        self.listener = None
 
     # ---------- state helpers ----------
     def fresh(self):
@@ -158,7 +161,9 @@ class Telemetry:
             if mid == 0x8B and len(p) >= 14:
                 roll, pitch, yaw = struct.unpack_from("<hhh", p, 0)
                 armed = bits(p, 75, 2)
-                d.update(roll=roll / 100, pitch=pitch / 100, yaw=yaw / 100, sensors=p[6], calib=bits(p, 56, 7),
+                # yaw: the drone's turns counter-clockwise (the official app draws its drone at -yaw: CustomMapView,
+                # DroneAngleView); kept here as a compass heading, 0-360 degrees clockwise from north.
+                d.update(roll=roll / 100, pitch=pitch / 100, yaw=(-yaw / 100) % 360, sensors=p[6], calib=bits(p, 56, 7),
                          lowBat=bits(p, 70, 2), tempOver=bits(p, 72, 1), currOver=bits(p, 73, 2),
                          flyMode=bits(p, 77, 4), goHome=bits(p, 81, 3), takeoff=bits(p, 87, 1),
                          autoLand=bits(p, 88, 1), landFinish=bits(p, 89, 1), gpsNum=bits(p, 90, 5),
@@ -214,3 +219,9 @@ class Telemetry:
                     self.lim = {"alt": bits(p, 192, 10), "dist": bits(p, 202, 12), "rth": bits(p, 214, 10), "at": now}
             elif mid == 0xBE:
                 d["fcLog"] = _ascii(p)
+        listener = self.listener
+        if listener is not None:
+            try:
+                listener(mid, now, self.d)  # only this thread writes self.d, so it is the state after this message
+            except Exception as e:  # the log must never stop the telemetry
+                self.log(f"telemetry listener: {e}")

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Map in 3D</title>
+<link rel="stylesheet" href="viewer.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/",
+    "@sparkjsdev/spark": "./vendor/spark/spark.module.min.js"
+  }
+}
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<header class="box" id="title">
+  <b id="t-name">Map in 3D</b>
+  <small id="t-frame"></small>
+</header>
+
+<nav class="box" id="layers">
+  <label><input type="checkbox" data-layer="splat" checked> Splat</label>
+  <label><input type="checkbox" data-layer="path" checked> <i class="sw" style="background:#ffb020"></i>Drone path</label>
+  <label><input type="checkbox" data-layer="route" checked> <i class="sw" style="background:#2ee6a6"></i>UGV route</label>
+  <label><input type="checkbox" data-layer="ugv" checked> <i class="sw" style="background:#33c4ff"></i>UGV live</label>
+  <div class="row">
+    <button id="b-fit" title="The whole map (F)">Fit</button>
+    <button id="b-top" title="Straight down (T)">Top</button>
+    <button id="b-follow" title="Keep the UGV in the middle (U)">Follow UGV</button>
+  </div>
+</nav>
+
+<section class="box" id="ugv">
+  <div class="head"><span class="dot" id="u-dot"></span><b>UGV</b><span id="u-state">not connected</span>
+    <button class="icon" id="u-toggle" title="Show / hide">▾</button></div>
+  <div id="u-body">
+    <div class="grid2">
+      <label>rosbridge<input id="u-url" spellcheck="false"></label>
+      <button id="u-connect">Connect</button>
+    </div>
+    <label>GPS (NavSatFix)<input id="u-gps" spellcheck="false"></label>
+    <label>Odometry<input id="u-odom" spellcheck="false"></label>
+    <label>Point cloud<input id="u-cloud" spellcheck="false"></label>
+    <h4>Map ⇄ odometry offset <label class="inline"><input type="checkbox" id="u-auto" checked> auto from GPS</label></h4>
+    <div class="offs">
+      <label>X m<input type="number" step="0.5" id="o-x"></label>
+      <label>Y m<input type="number" step="0.5" id="o-y"></label>
+      <label>Z m<input type="number" step="0.1" id="o-z"></label>
+      <label>Yaw °<input type="number" step="1" id="o-yaw"></label>
+    </div>
+    <label>LiDAR above the ground, m<input type="number" step="0.1" id="u-lidar-h"></label>
+    <label>Point size<input type="range" min="1" max="12" step="1" id="u-psize"></label>
+    <label>Point cloud: points kept<input type="range" min="50000" max="2000000" step="50000" id="u-pmax"></label>
+    <div class="row">
+      <button id="u-clear">Clear point cloud</button>
+      <button id="u-hidecloud">Hide cloud</button>
+    </div>
+    <div class="stats" id="u-stats">Odometry msgs: 0 · PointCloud msgs: 0 · pts: 0</div>
+  </div>
+</section>
+
+<footer class="box" id="pick"><span id="p-text">Double-click the ground: its latitude, longitude (copied) and the point to turn around.</span></footer>
+<div class="box" id="help"><b>Mouse</b> left: turn · right: move · wheel: zoom (to the cursor) · double-click: centre here · <b>Keys</b> F fit · T top · U follow</div>
+
+<div id="loading"><div class="card"><b id="l-title">Loading the splat…</b><div class="bar"><i id="l-bar"></i></div><small id="l-text"></small></div></div>
+
+<script type="module" src="viewer.js"></script>
+</body>
+</html>
